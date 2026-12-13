@@ -2,7 +2,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from hrv.ecg import detect_r_peaks, synthetic_ecg
+from hrv.ecg import detect_r_peaks, oscillating_beats, synthetic_ecg
+from hrv.frequency_domain import BANDS, frequency_domain_hrv, rr_spectrum
 from hrv.time_domain import rr_intervals, time_domain_hrv
 
 fs = 250
@@ -53,3 +54,31 @@ for noise in (0.05, 0.10, 0.15):
         for name in worst:
             worst[name] = max(worst[name], abs(found[name] - ref[name]))
     print(f"  noise {noise:.2f}: " + ", ".join(f"{k} {v:.2f}" for k, v in worst.items()))
+
+# Day 3: LF and HF power from ECG with rhythm oscillations of known size
+print("\nfrequency domain, synthetic ECG, 5 min (power in ms^2)")
+cases = [("strong HF", dict(lf_ms=20, hf_ms=40)),
+         ("strong LF", dict(lf_ms=40, hf_ms=15)),
+         ("slow breathing", dict(lf_ms=0, hf_ms=40, hf_hz=0.1))]
+fig, axes = plt.subplots(len(cases), 1, figsize=(10, 7), sharex=True, sharey=True)
+for ax, (label, params) in zip(axes, cases):
+    _, x, _ = synthetic_ecg(duration=300, fs=fs, beat_times=oscillating_beats(**params))
+    detected = detect_r_peaks(x, fs) / fs
+    m = frequency_domain_hrv(detected)
+    put_lf, put_hf = params["lf_ms"] ** 2 / 2, params["hf_ms"] ** 2 / 2
+    if params.get("hf_hz", 0.25) < 0.15:  # the breathing sine now sits in the LF band
+        put_lf, put_hf = put_lf + put_hf, 0.0
+    print(f"  {label:15s} LF put in {put_lf:5.0f} measured {m['lf']:6.1f} | "
+          f"HF put in {put_hf:5.0f} measured {m['hf']:6.1f} | LF/HF {m['lf_hf']:.2f}")
+    freqs, psd = rr_spectrum(detected)
+    ax.plot(freqs, psd, lw=1)
+    for (name, (low, high)), color in zip(BANDS.items(), ("tab:orange", "tab:green")):
+        ax.axvspan(low, high, alpha=0.15, color=color, label=name.upper() + " band")
+    ax.set_title(f"{label}: LF {m['lf']:.0f} ms², HF {m['hf']:.0f} ms²")
+    ax.set_ylabel("PSD (ms²/Hz)")
+axes[0].legend(loc="upper right")
+axes[-1].set_xlim(0, 0.5)
+axes[-1].set_xlabel("Frequency (Hz)")
+fig.suptitle("RR spectrum from synthetic ECG")
+fig.tight_layout()
+fig.savefig("figures/day3_spectrum.png", dpi=150)

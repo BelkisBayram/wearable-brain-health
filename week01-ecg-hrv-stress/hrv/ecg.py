@@ -3,14 +3,37 @@ import numpy as np
 from scipy.signal import butter, filtfilt, find_peaks
 
 
-def synthetic_ecg(duration=60.0, fs=250, mean_hr=70.0, hrv_std=0.04, noise=0.05, seed=0):
-    """Return (time, signal, true_r_times). Each beat is a sum of Gaussian waves."""
-    rng = np.random.default_rng(seed)
-    t = np.arange(int(duration * fs)) / fs
+def oscillating_beats(duration=300.0, mean_hr=70.0, lf_ms=30.0, hf_ms=30.0,
+                      lf_hz=0.1, hf_hz=0.25):
+    """Beat times (s) whose RR interval swings with two sine waves of known size.
+
+    lf_ms and hf_ms are amplitudes, so each sine carries amplitude**2 / 2 of power.
+    """
     beats, now = [], 0.5
     while now < duration - 0.5:
-        beats.append(round(now * fs) / fs)
-        now += max(0.35, rng.normal(60.0 / mean_hr, hrv_std))
+        beats.append(now)
+        swing = (lf_ms * np.sin(2 * np.pi * lf_hz * now)
+                 + hf_ms * np.sin(2 * np.pi * hf_hz * now))
+        now += 60.0 / mean_hr + swing / 1000.0
+    return np.array(beats)
+
+
+def synthetic_ecg(duration=60.0, fs=250, mean_hr=70.0, hrv_std=0.04, noise=0.05, seed=0,
+                  beat_times=None):
+    """Return (time, signal, true_r_times). Each beat is a sum of Gaussian waves.
+
+    If beat_times is given, it is used instead of random intervals (mean_hr and
+    hrv_std are then ignored).
+    """
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(duration * fs)) / fs
+    if beat_times is None:
+        beats, now = [], 0.5
+        while now < duration - 0.5:
+            beats.append(round(now * fs) / fs)
+            now += max(0.35, rng.normal(60.0 / mean_hr, hrv_std))
+    else:
+        beats = [round(b * fs) / fs for b in beat_times]
     # (amplitude, offset from R in s, width in s) for P, Q, R, S, T
     waves = [(0.12, -0.18, 0.025), (-0.10, -0.035, 0.010), (1.0, 0.0, 0.011),
              (-0.22, 0.035, 0.010), (0.28, 0.25, 0.045)]
