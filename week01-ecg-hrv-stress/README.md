@@ -7,7 +7,7 @@ This project measures that variability (HRV) from a single-lead ECG.
 - [x] Day 1: synthetic ECG and R-peak detection
 - [x] Day 2: time-domain HRV (SDNN, RMSSD, pNN50)
 - [x] Day 3: frequency-domain HRV (LF, HF)
-- [ ] Day 4: artifact and ectopic beat handling
+- [x] Day 4: artifact and ectopic beat handling
 - [ ] Day 5: validation on a public recording
 - [ ] Day 6: rest vs. stress classifier
 - [ ] Day 7: embedded-friendly streaming version and report
@@ -99,3 +99,50 @@ Breathing rate should be known or controlled.
 **Limits:** pure sine waves are far cleaner than a real heart rhythm, so these small errors
 only show that the calculation is correct. A single missed or false beat can distort the
 spectrum a lot; that is Day 4.
+
+## Day 4
+A wearable ECG is noisy, and one wrong beat creates one or two very wrong RR intervals.
+`hrv/artifacts.py` repairs the **list of beats** before any HRV number is calculated.
+
+An interval is suspicious if it differs by more than 20% from the **local median** (up to 11
+neighbouring intervals). The pattern around it decides the repair:
+
+| Pattern | Likely cause | Repair |
+|---------|--------------|--------|
+| short, and adding a neighbour gives one normal interval | false detection | remove the beat |
+| short then long, together about two normal intervals | ectopic (early) beat | move it to the middle |
+| long, about 2 or 3 normal intervals | missed detection | insert evenly spaced beats |
+| none of these | unknown | flag it, change nothing |
+
+**Why:** HRV is built from differences between intervals, so a few errors dominate the result.
+The median is used because, unlike the mean, one outlier hardly moves it. Repairing beat times
+means the Day 2 and Day 3 code works unchanged.
+
+![Artifact repair](figures/day4_artifacts.png)
+
+Results from `python demo.py` (**synthetic data**, 5 min, 4 ectopic + 4 lost + 4 false beats,
+peaks detected from the damaged ECG):
+
+| Recording | SDNN (ms) | RMSSD (ms) | pNN50 (%) | LF (ms²) | HF (ms²) |
+|-----------|-----------|------------|-----------|----------|----------|
+| clean | 30.1 | 28.7 | 5.7 | 449.8 | 443.8 |
+| damaged | 124.9 | 164.0 | 13.5 | 6184.4 | 9469.7 |
+| repaired | 29.8 | 28.8 | 6.0 | 443.5 | 420.4 |
+
+Over 20 damaged recordings, the largest error after repair was 0.2 ms (SDNN and RMSSD),
+0.9 points (pNN50), 6.3 ms² (LF) and 23.4 ms² (HF).
+
+The same rule also raises **false alarms** when healthy rhythm varies a lot. On clean synthetic
+recordings with independent random intervals (20 recordings of 5 min per row):
+
+| RR std (ms) | Beats changed (%) | Flagged only (%) |
+|-------------|-------------------|------------------|
+| 15 | 0.00 | 0.00 |
+| 40 | 0.00 | 0.00 |
+| 60 | 0.07 | 0.47 |
+| 80 | 0.80 | 2.57 |
+
+**Limits:** the test artifacts are isolated (at least 8 beats apart); bursts of noise would be
+harder. The synthetic ectopic beat has a normal shape, unlike many real ones. Repaired beats are
+estimates, so a recording with many repairs should be rejected, not trusted. The 20% limit is a
+common simple choice and was not tuned on real data.
