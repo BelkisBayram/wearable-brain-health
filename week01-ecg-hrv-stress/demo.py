@@ -164,3 +164,78 @@ axes[-1].set_xlabel("Time (s)")
 fig.suptitle("Artifact repair on synthetic ECG")
 fig.tight_layout()
 fig.savefig("figures/day4_artifacts.png", dpi=150)
+
+# Day 5: validation on a real, public recording (MIT-BIH record 100, 30 min, 360 Hz)
+from hrv.physionet import load_record
+from hrv.validation import beat_scores, match_beats
+
+try:
+    ecg, fs_real, ref, symbols = load_record()
+except Exception as error:  # no network: skip, never replace it with made-up numbers
+    print(f"\nDay 5 skipped, public recording could not be loaded: {error}")
+else:
+    detected = detect_r_peaks(ecg, fs_real) / fs_real
+    scores = beat_scores(ref, detected)
+    pairs, _, _ = match_beats(ref, detected)
+    offset_ms = (pairs[:, 1] - pairs[:, 0]) * 1000
+    repaired, repairs_real = correct_beats(detected)
+    after = beat_scores(ref, repaired)
+    print(f"\nreal data: MIT-BIH record 100, {ecg.size / fs_real / 60:.1f} min, {fs_real} Hz, "
+          f"{scores['true_beats']} annotated beats ({(symbols != 'N').sum()} not normal)")
+    print(f"  detector: found {scores['tp']}, missed {scores['missed']}, extra {scores['extra']}, "
+          f"sensitivity {100 * scores['sensitivity']:.2f}%, precision {100 * scores['precision']:.2f}%")
+    print(f"  timing offset vs annotation: mean {offset_ms.mean():.2f} ms, "
+          f"std {offset_ms.std():.2f} ms, largest {np.abs(offset_ms).max():.1f} ms")
+    near_ectopic = sum(np.min(np.abs(ref[symbols != "N"] - t)) < 1.0 for t, _ in repairs_real)
+    print(f"  Day 4 repair changed/flagged {len(repairs_real)} beats; "
+          f"{near_ectopic} of them lie within 1 s of an annotated non-normal beat")
+
+    # Reference "NN" intervals: both beats annotated normal ('N'), as clinical HRV requires.
+    nn_ok = (symbols[1:] == "N") & (symbols[:-1] == "N")
+    rr_ref = np.diff(ref) * 1000
+    window_s = 300
+    rows = []
+    for w in range(int(ecg.size / fs_real // window_s)):
+        lo, hi = w * window_s, (w + 1) * window_s
+        pick = lambda b: b[(b >= lo) & (b < hi)]
+        nn = time_domain_hrv(rr_ref[nn_ok & (ref[1:] >= lo) & (ref[1:] < hi)])
+        every = hrv_values(pick(ref))          # all annotated beats, ectopic ones included
+        found = hrv_values(pick(detected))     # detected beats, no repair
+        fixed_w = hrv_values(pick(repaired))   # detected beats after Day 4 repair
+        rows.append((w, nn, every, found, fixed_w))
+    print("  5-min windows, RMSSD (ms) and HF (ms^2):")
+    print("   win | NN-only ref RMSSD | all-beats ref RMSSD | detected RMSSD | repaired RMSSD"
+          " | all-beats ref HF | detected HF | repaired HF")
+    for w, nn, every, found, fixed_w in rows:
+        print(f"   {w + 1:3d} | {nn['rmssd']:17.1f} | {every['rmssd']:19.1f} | "
+              f"{found['rmssd']:14.1f} | {fixed_w['rmssd']:14.1f} | {every['hf']:16.0f} | "
+              f"{found['hf']:11.0f} | {fixed_w['hf']:11.0f}")
+    err_det = max(abs(r[3]["rmssd"] - r[2]["rmssd"]) for r in rows)
+    err_fix = max(abs(r[4]["rmssd"] - r[1]["rmssd"]) for r in rows)
+    print(f"  largest RMSSD gap: detected vs all-beats ref {err_det:.2f} ms; "
+          f"repaired vs NN-only ref {err_fix:.2f} ms")
+
+    fig, axes = plt.subplots(2, 1, figsize=(10, 6.5))
+    start = 183.0
+    sel = slice(int(start * fs_real), int((start + 10) * fs_real))
+    axes[0].plot(np.arange(ecg.size)[sel] / fs_real, ecg[sel], lw=0.8, label="MIT-BIH 100 (real)")
+    for beats, style, label in [(ref, "g^", "annotated beat"), (detected, "rv", "detected R peak")]:
+        inside = beats[(beats >= start) & (beats < start + 10)]
+        axes[0].plot(inside, ecg[(inside * fs_real).astype(int)], style, label=label, ms=6)
+    odd = ref[(symbols != "N") & (ref >= start) & (ref < start + 10)]
+    for o in odd:
+        axes[0].axvline(o, color="tab:red", alpha=0.25, lw=6)
+    axes[0].set_xlabel("Time (s)"); axes[0].set_ylabel("ECG (mV)")
+    axes[0].set_title("Real ECG: detection (red shading = annotated premature beat)")
+    axes[0].set_ylim(top=1.4)
+    axes[0].legend(loc="upper right", fontsize=8, ncol=3)
+    x_pos = np.arange(len(rows)); width = 0.27
+    axes[1].bar(x_pos - width, [r[1]["rmssd"] for r in rows], width, label="NN-only reference")
+    axes[1].bar(x_pos, [r[3]["rmssd"] for r in rows], width, label="detected, no repair")
+    axes[1].bar(x_pos + width, [r[4]["rmssd"] for r in rows], width, label="detected + Day 4 repair")
+    axes[1].set_xticks(x_pos, [f"min {5 * w}-{5 * w + 5}" for w in x_pos])
+    axes[1].set_ylabel("RMSSD (ms)")
+    axes[1].set_title("Premature beats inflate RMSSD; repair brings it back toward the NN-only value")
+    axes[1].legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig("figures/day5_real_ecg.png", dpi=150)

@@ -8,7 +8,7 @@ This project measures that variability (HRV) from a single-lead ECG.
 - [x] Day 2: time-domain HRV (SDNN, RMSSD, pNN50)
 - [x] Day 3: frequency-domain HRV (LF, HF)
 - [x] Day 4: artifact and ectopic beat handling
-- [ ] Day 5: validation on a public recording
+- [x] Day 5: validation on a public recording
 - [ ] Day 6: rest vs. stress classifier
 - [ ] Day 7: embedded-friendly streaming version and report
 
@@ -146,3 +146,58 @@ recordings with independent random intervals (20 recordings of 5 min per row):
 harder. The synthetic ectopic beat has a normal shape, unlike many real ones. Repaired beats are
 estimates, so a recording with many repairs should be rejected, not trusted. The 20% limit is a
 common simple choice and was not tuned on real data.
+
+## Day 5
+Until now everything was synthetic. Today the same code runs on a **real, public ECG**: record 100
+of the MIT-BIH Arrhythmia Database (30 min, 360 Hz, lead MLII, 650 000 samples), which comes with
+beat-by-beat labels from cardiologists. `hrv/physionet.py` downloads three small files from the
+wfdb-python repository on GitHub (PhysioNet itself was not reachable from the build machine) and
+keeps them in `data/`, which is not committed. `hrv/validation.py` pairs each annotated beat with
+at most one detected beat within 150 ms, then counts found, missed and extra beats.
+
+Results from `python demo.py` (**real data**, 2273 annotated beats, 34 of them not normal: 33
+atrial premature beats and 1 ventricular premature beat):
+
+| Check | Result |
+|-------|--------|
+| beats found / missed / extra | 2273 / 0 / 0 |
+| sensitivity, precision | 100.00%, 100.00% |
+| timing offset vs annotation | mean -0.15 ms, std 1.15 ms, largest 44.4 ms |
+
+The detector was written and tuned on synthetic data and was not changed for this test. One
+record of a calm, mostly regular rhythm is an easy case, so this does **not** show that it works
+on noisy wearable data or on other patients.
+
+**The more interesting result is about HRV.** Clinical HRV uses only normal-to-normal (NN)
+intervals, because a premature beat creates one short and one long interval that are not
+autonomic variability. Per 5-minute window (RMSSD in ms; HF in ms²):
+
+| Window | NN-only reference RMSSD | detected, no repair | detected + Day 4 repair | HF no repair | HF repaired |
+|--------|------------------------|---------------------|-------------------------|--------------|-------------|
+| 0-5 min | 26.0 | 56.0 | 34.5 | 769 | 529 |
+| 5-10 | 25.4 | 42.7 | 25.6 | 684 | 503 |
+| 10-15 | 28.8 | 61.4 | 28.7 | 604 | 526 |
+| 15-20 | 29.6 | 61.5 | 29.8 | 1096 | 630 |
+| 20-25 | 27.2 | 78.6 | 35.7 | 967 | 616 |
+| 25-30 | 29.7 | 77.7 | 40.7 | 1125 | 705 |
+
+- Without repair, RMSSD is **1.7 to 2.9 times too high** because of the premature beats alone.
+  Detection is not the problem: using all annotated beats gives almost the same numbers
+  (largest RMSSD gap 2.88 ms).
+- The Day 4 repair changed or flagged 33 beats (30 ectopic, 3 unresolved), and all 33 are
+  within 1 s of an annotated premature beat. It never touched a normal beat here.
+- It fixes most windows (error under 0.3 ms in three of six) but not all: the largest RMSSD
+  error after repair is 11.1 ms. Premature beats that come in short runs are harder, and
+  moving a beat to the midpoint is only an estimate.
+- Repaired HF is not the same as the NN-only value either; I did not compute an NN-only HF
+  because the spectrum needs an unbroken beat series.
+
+![Real ECG and HRV](figures/day5_real_ecg.png)
+
+**Limits:** one patient, 30 minutes, one dataset; the reference is itself a human annotation;
+a patient on cardiac medication (see the record header) is not a healthy-resting model. The
+150 ms tolerance and 20% repair threshold were not tuned. Also, this record has no stress
+labels, so it says nothing about stress yet (Day 6).
+
+Data: Moody GB, Mark RG. *The impact of the MIT-BIH Arrhythmia Database.* IEEE Eng Med Biol
+2001; Goldberger et al., PhysioNet, Circulation 2000.
