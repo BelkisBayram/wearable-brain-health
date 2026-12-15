@@ -4,6 +4,11 @@ pandas
 scipy
 scikit-learn
 matplotlib
+pydicom
+pylibjpeg
+pylibjpeg-libjpeg
+pylibjpeg-openjpeg
+python-gdcm
 torch
 timm
 pytest
