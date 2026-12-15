@@ -1,0 +1,48 @@
+{
+  "images": 6650,
+  "per_class": {
+    "Normal": 4427,
+    "Ischemia": 1130,
+    "Bleeding": 1093
+  },
+  "exact_duplicate_sets": 19,
+  "excluded_conflicting_labels": [],
+  "non_standard_size_images": 248,
+  "images_with_near_twin_over_0.95": 2517,
+  "random_split_leak_share": 0.3367,
+  "twin_pairs_crossing_our_split": 0,
+  "groups": 4678,
+  "largest_group": 33,
+  "fold_table": {
+    "-1": {
+      "Normal": 633,
+      "Ischemia": 161,
+      "Bleeding": 156
+    },
+    "0": {
+      "Normal": 759,
+      "Ischemia": 193,
+      "Bleeding": 188
+    },
+    "1": {
+      "Normal": 758,
+      "Ischemia": 194,
+      "Bleeding": 188
+    },
+    "2": {
+      "Normal": 759,
+      "Ischemia": 194,
+      "Bleeding": 187
+    },
+    "3": {
+      "Normal": 759,
+      "Ischemia": 194,
+      "Bleeding": 187
+    },
+    "4": {
+      "Normal": 759,
+      "Ischemia": 194,
+      "Bleeding": 187
+    }
+  }
+}
