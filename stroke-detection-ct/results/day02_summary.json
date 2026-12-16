@@ -1,0 +1,68 @@
+{
+  "slices": 5699,
+  "locked_test_slices_opened": 0,
+  "median_soft_tissue_hu": {
+    "Bleeding": 32.8,
+    "Ischemia": 32.2,
+    "Normal": 33.0
+  },
+  "png_with_drawing": {
+    "Normal": 0,
+    "Ischemia": 32,
+    "Bleeding": 16
+  },
+  "png_with_drawing_scans": 9,
+  "masks_with_non_lesion_mark_removed": 49,
+  "Bleeding": {
+    "slices": 937,
+    "scan_groups": 141,
+    "without_lesion_after_cleaning": 0,
+    "contrast_not_measurable": 3,
+    "area_cm2_q25_q50_q75": [
+      1.83,
+      4.15,
+      8.42
+    ],
+    "share_smaller_than_1_cm2": 0.118,
+    "minus_ring_hu_q25_q50_q75": [
+      13.68,
+      20.25,
+      27.25
+    ],
+    "minus_mirror_hu_q25_q50_q75": [
+      12.88,
+      21.56,
+      29.5
+    ],
+    "share_with_expected_sign_mirror": 0.994,
+    "share_weaker_than_5_hu_mirror": 0.029,
+    "share_mirror_overlap_over_10_percent": 0.377,
+    "median_mirror_match": 0.966
+  },
+  "Ischemia": {
+    "slices": 969,
+    "scan_groups": 147,
+    "without_lesion_after_cleaning": 0,
+    "contrast_not_measurable": 0,
+    "area_cm2_q25_q50_q75": [
+      4.81,
+      10.59,
+      20.38
+    ],
+    "share_smaller_than_1_cm2": 0.021,
+    "minus_ring_hu_q25_q50_q75": [
+      -9.0,
+      -6.0,
+      -2.75
+    ],
+    "minus_mirror_hu_q25_q50_q75": [
+      -8.75,
+      -5.25,
+      -2.5
+    ],
+    "share_with_expected_sign_mirror": 0.891,
+    "share_weaker_than_5_hu_mirror": 0.438,
+    "share_mirror_overlap_over_10_percent": 0.049,
+    "median_mirror_match": 0.973
+  }
+}
