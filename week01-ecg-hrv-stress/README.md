@@ -9,7 +9,7 @@ This project measures that variability (HRV) from a single-lead ECG.
 - [x] Day 3: frequency-domain HRV (LF, HF)
 - [x] Day 4: artifact and ectopic beat handling
 - [x] Day 5: validation on a public recording
-- [ ] Day 6: rest vs. stress classifier
+- [x] Day 6: rest vs. stress classifier
 - [ ] Day 7: embedded-friendly streaming version and report
 
 ## Day 1
@@ -201,3 +201,47 @@ labels, so it says nothing about stress yet (Day 6).
 
 Data: Moody GB, Mark RG. *The impact of the MIT-BIH Arrhythmia Database.* IEEE Eng Med Biol
 2001; Goldberger et al., PhysioNet, Circulation 2000.
+
+## Day 6
+`hrv/stress.py` decides whether a 3-minute window is **rest or stress**. Each window goes through
+the whole pipeline (ECG, R peaks, Day 4 repair, HRV), giving six numbers: mean heart rate, pNN50
+and the logarithms of SDNN, RMSSD, LF and HF. A logistic regression combines them.
+
+**The data is synthetic.** The public stress datasets on PhysioNet and other research servers
+could not be downloaded from the build machine. So 24 people were simulated, each with their own
+resting values and their own reaction to stress. What stress does was **written in as an
+assumption**: on average the heart is 9 bpm faster, the HF (vagal) oscillation is smaller, LF has
+no clear direction and breathing is a little faster. Lower HF under stress is the most common
+finding in a review by Kim et al. (2018, [DOI](https://doi.org/10.30773/pi.2017.08.17)), which
+also reports higher LF, not modelled here. The sizes of all effects are my own choice.
+
+**Why it is tested this way:**
+- **Leave-one-person-out:** the model is always tested on a person it has never seen. Mixing one
+  person's windows into both training and test would let it learn the person, not the stress.
+- **Change from own rest:** people differ a lot at rest (one person's stressed heart rate is
+  another's calm one). One extra rest recording per person is subtracted from their windows. That
+  recording is never used as a training or test sample.
+- **Heart rate alone** is the comparison: HRV features are only worth their cost if they beat it.
+
+![Rest vs. stress](figures/day6_stress.png)
+
+Results from `python demo.py` (**synthetic data**, 24 people, 192 windows, chance = 50%):
+
+| Features | Accuracy | People below 75% | Range over 5 other simulated groups |
+|----------|----------|------------------|-------------------------------------|
+| heart rate only | 70.8% | 14 | 67.2 to 74.0% |
+| all 6 | 74.5% | 7 | 71.4 to 80.2% |
+| heart rate only, change from own rest | 81.8% | 6 | 71.9 to 83.3% |
+| all 6, change from own rest | 82.8% | 5 | 77.6 to 89.1% |
+
+- Using each person's own rest as a reference helped in all 5 other groups (2.1 to 15.6 points
+  with 6 features).
+- The six features were never worse than heart rate alone (both relative to own rest), but the
+  advantage was anywhere from 0.5 to 17.2 points. With 24 people, small differences mean little.
+- The average hides individuals: for at least one person every version is at 50%.
+
+**Limits:** these scores are **not** evidence that stress can be detected in real people. The
+classifier only recovers the differences I put into the simulation. Real stress is not a clean
+on/off state; movement, posture, talking, caffeine and fitness change the same numbers. The rest
+reference was recorded in ideal conditions. The next honest step would be a labelled dataset such
+as WESAD or PhysioNet's driver stress recordings, with the same leave-one-person-out test.

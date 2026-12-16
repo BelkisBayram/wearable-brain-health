@@ -239,3 +239,59 @@ else:
     axes[1].legend(fontsize=8)
     fig.tight_layout()
     fig.savefig("figures/day5_real_ecg.png", dpi=150)
+
+# Day 6: rest vs. stress on SYNTHETIC people, always tested on a person not used in training
+from hrv.stress import (FEATURES, leave_one_person_out, per_person_accuracy,
+                        simulate_dataset)
+
+X, y, person, base = simulate_dataset()
+print(f"\nrest vs. stress, synthetic: {np.unique(person).size} people, {y.size} windows "
+      "of 3 min, leave-one-person-out (chance 50%)")
+hr = [FEATURES.index("mean_hr")]
+results = {}
+for label, features in [("heart rate only", X[:, hr]),
+                        ("all 6 features", X),
+                        ("heart rate only, vs own rest", (X - base)[:, hr]),
+                        ("all 6 features, vs own rest", X - base)]:
+    accuracy = per_person_accuracy(y, leave_one_person_out(features, y, person), person)
+    results[label] = accuracy
+    print(f"  {label:29s} accuracy {100 * accuracy.mean():.1f}%, "
+          f"worst person {100 * accuracy.min():.1f}%, "
+          f"people below 75%: {(accuracy < 0.75).sum()}")
+
+print("  how much the average moves with another simulated group (seeds 1-5)")
+spread = {label: [] for label in results}
+for seed in range(1, 6):
+    X_s, y_s, person_s, base_s = simulate_dataset(seed=seed)
+    for label, features in [("heart rate only", X_s[:, hr]),
+                            ("all 6 features", X_s),
+                            ("heart rate only, vs own rest", (X_s - base_s)[:, hr]),
+                            ("all 6 features, vs own rest", X_s - base_s)]:
+        spread[label].append(100 * np.mean(leave_one_person_out(features, y_s, person_s) == y_s))
+for label, values in spread.items():
+    print(f"  {label:29s} {min(values):.1f}% to {max(values):.1f}%")
+gain = np.subtract(spread["all 6 features, vs own rest"], spread["all 6 features"])
+extra = np.subtract(spread["all 6 features, vs own rest"], spread["heart rate only, vs own rest"])
+print(f"  same group, own-rest gain (6 features): {gain.min():.1f} to {gain.max():.1f} points; "
+      f"6 features minus HR only (own rest): {extra.min():.1f} to {extra.max():.1f} points")
+
+fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), gridspec_kw={"width_ratios": [1, 1, 1.1]})
+i, j = FEATURES.index("mean_hr"), FEATURES.index("log_rmssd")
+for ax, values, title, names in [
+        (axes[0], X, "Raw values", ("Mean HR (bpm)", "ln RMSSD")),
+        (axes[1], X - base, "Change from own rest", ("Δ Mean HR (bpm)", "Δ ln RMSSD"))]:
+    for cls, color, marker, name in [(0, "tab:blue", "o", "rest"),
+                                     (1, "tab:red", "^", "stress")]:
+        ax.scatter(values[y == cls, i], values[y == cls, j], c=color, marker=marker,
+                   s=18, alpha=0.6, label=name)
+    ax.set_title(title); ax.set_xlabel(names[0]); ax.set_ylabel(names[1])
+axes[0].legend(fontsize=8)
+means = [100 * a.mean() for a in results.values()]
+bars = axes[2].barh(["HR", "6 features", "HR, own rest", "6 features,\nown rest"], means)
+axes[2].bar_label(bars, fmt="%.1f%%", fontsize=8, padding=2)
+axes[2].axvline(50, color="gray", ls="--", lw=1)
+axes[2].invert_yaxis(); axes[2].set_xlim(0, 112)
+axes[2].set_title("Accuracy on unseen people")
+fig.suptitle("Rest vs. stress on SYNTHETIC data")
+fig.tight_layout()
+fig.savefig("figures/day6_stress.png", dpi=150)
