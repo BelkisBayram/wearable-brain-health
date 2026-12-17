@@ -295,3 +295,87 @@ axes[2].set_title("Accuracy on unseen people")
 fig.suptitle("Rest vs. stress on SYNTHETIC data")
 fig.tight_layout()
 fig.savefig("figures/day6_stress.png", dpi=150)
+
+# Day 7: the C streaming version (one sample at a time, fixed memory)
+from hrv.streaming import COMPILER, library, run_stream
+
+if COMPILER is None:
+    print("\nDay 7 skipped: no C compiler")
+else:
+    print(f"\nstreaming C detector: state is {library().hrv_state_size()} bytes")
+    print("  synthetic, 10 x 5 min per noise level (beats after the 2 s warm-up)")
+    sweep = []
+    for noise in (0.05, 0.10, 0.15, 0.20, 0.30):
+        missed = extra = total = 0
+        worst = {"streaming": 0.0, "offline": 0.0}
+        for seed in range(10):
+            _, x, truth = synthetic_ecg(duration=300, fs=fs, noise=noise, seed=seed)
+            peaks_c, _, values = run_stream(x, fs)
+            late = truth[truth >= 2]
+            score = beat_scores(late, peaks_c[peaks_c >= 2 * fs] / fs)
+            missed, extra, total = missed + score["missed"], extra + score["extra"], total + late.size
+            worst["streaming"] = max(worst["streaming"], abs(
+                values["rmssd"] - time_domain_hrv(rr_intervals(late))["rmssd"]))
+            worst["offline"] = max(worst["offline"], abs(
+                time_domain_hrv(rr_intervals(detect_r_peaks(x, fs) / fs))["rmssd"]
+                - time_domain_hrv(rr_intervals(truth))["rmssd"]))
+        sweep.append((noise, 100 * missed / total, 100 * extra / total))
+        print(f"  noise {noise:.2f}: missed {missed}, extra {extra} of {total} beats; largest RMSSD "
+              f"error {worst['streaming']:.1f} ms streaming, {worst['offline']:.1f} ms offline")
+
+    try:
+        ecg, fs_real, ref, symbols = load_record()
+    except Exception as error:
+        print(f"  real-data check skipped: {error}")
+    else:
+        peaks_c, reported, values = run_stream(ecg, fs_real)
+        times = peaks_c / fs_real
+        whole, late = beat_scores(ref, times), beat_scores(ref[ref >= 2], times[times >= 2])
+        pairs, _, _ = match_beats(ref, times)
+        offset_ms = (pairs[:, 1] - pairs[:, 0]) * 1000
+        delay_ms = (reported - peaks_c) / fs_real * 1000
+        print(f"  real data, record 100: found {whole['tp']} of {whole['true_beats']} "
+              f"({whole['missed']} missed, {whole['extra']} extra); after warm-up {late['missed']} missed")
+        print(f"    peak position vs annotation: mean {offset_ms.mean():.1f} ms, "
+              f"std {offset_ms.std():.1f} ms, largest {np.abs(offset_ms).max():.1f} ms")
+        print(f"    a beat is reported {np.median(delay_ms):.0f} ms after it (median), "
+              f"largest {delay_ms.max():.0f} ms")
+
+        # NN-only reference for the whole record
+        nn_ok = (symbols[1:] == "N") & (symbols[:-1] == "N")
+        rr_ref = np.diff(ref) * 1000
+        steps = np.diff(rr_ref)[nn_ok[1:] & nn_ok[:-1]]
+        rows = {"NN-only reference": {
+            "mean_hr": 60000 / rr_ref[nn_ok].mean(), "sdnn": rr_ref[nn_ok].std(ddof=1),
+            "rmssd": np.sqrt(np.mean(steps ** 2)), "pnn50": 100 * np.mean(np.abs(steps) > 50.001)}}
+        offline = detect_r_peaks(ecg, fs_real) / fs_real
+        rows["offline, no repair"] = time_domain_hrv(rr_intervals(offline))
+        rows["offline + Day 4 repair"] = time_domain_hrv(rr_intervals(correct_beats(offline)[0]))
+        rows["streaming C"] = values
+        for label, row in rows.items():
+            print(f"    {label:23s} HR {row['mean_hr']:.1f}, SDNN {row['sdnn']:.1f}, "
+                  f"RMSSD {row['rmssd']:.1f}, pNN50 {row['pnn50']:.1f}")
+        print(f"    streaming gate rejected {values['rejected']} of "
+              f"{values['rejected'] + values['intervals']} intervals")
+
+        fig, axes = plt.subplots(3, 1, figsize=(10, 8))
+        start, length = 183.0, 10.0
+        sel = slice(int(start * fs_real), int((start + length) * fs_real))
+        axes[0].plot(np.arange(ecg.size)[sel] / fs_real, ecg[sel], lw=0.8, label="MIT-BIH 100 (real)")
+        inside = peaks_c[(times >= start) & (times < start + length)]
+        axes[0].plot(inside / fs_real, np.full(inside.size, 1.15), "rv",
+                     label="time of beat found sample by sample (C)")
+        axes[0].set_ylim(top=1.7); axes[0].set_xlabel("Time (s)"); axes[0].set_ylabel("ECG (mV)")
+        axes[0].legend(loc="upper right", fontsize=8, ncol=2)
+        axes[1].bar(list(rows), [row["rmssd"] for row in rows.values()])
+        axes[1].bar_label(axes[1].containers[0], fmt="%.1f", fontsize=8)
+        axes[1].set_ylim(0, 75); axes[1].set_ylabel("RMSSD (ms)")
+        axes[1].set_title("Real record, all 30 min")
+        noise, missed_pct, extra_pct = zip(*sweep)
+        axes[2].plot(noise, missed_pct, "o-", label="missed")
+        axes[2].plot(noise, extra_pct, "s-", label="extra (false)")
+        axes[2].set_xlabel("Noise std (R wave = 1), synthetic ECG")
+        axes[2].set_ylabel("% of true beats"); axes[2].set_title("Where the streaming detector breaks")
+        axes[2].legend(fontsize=8)
+        fig.tight_layout()
+        fig.savefig("figures/day7_streaming.png", dpi=150)

@@ -8,7 +8,7 @@ Weekly projects on wearable biosignals and brain-body health, built one step per
 
 | Week | Project | Status |
 |------|---------|--------|
-| 01 | [ECG-based HRV and stress monitoring](week01-ecg-hrv-stress/) | In progress |
+| 01 | [ECG-based HRV and stress monitoring](week01-ecg-hrv-stress/) | Done |
 
 **Special project (3 weeks):** [Stroke detection on brain CT](stroke-detection-ct/) (in progress)
 
@@ -20,7 +20,7 @@ Giyilebilir biyosinyaller ve beyin-beden sağlığı üzerine, her gün bir adı
 
 | Hafta | Proje | Durum |
 |-------|-------|-------|
-| 01 | [EKG ile kalp hızı değişkenliği ve stres takibi](week01-ecg-hrv-stress/) | Devam ediyor |
+| 01 | [EKG ile kalp hızı değişkenliği ve stres takibi](week01-ecg-hrv-stress/) | Tamamlandı |
 
 **Özel proje (3 hafta):** [Beyin BT'sinde inme tespiti](stroke-detection-ct/) (devam ediyor)
 

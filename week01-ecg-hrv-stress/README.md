@@ -1,5 +1,7 @@
 # Week 01: ECG, heart rate variability and stress
 
+**Status: complete.** Short report at the [end of this page](#week-1-report).
+
 The autonomic nervous system, regulated by the brain, changes the time between heartbeats.
 This project measures that variability (HRV) from a single-lead ECG.
 
@@ -10,7 +12,7 @@ This project measures that variability (HRV) from a single-lead ECG.
 - [x] Day 4: artifact and ectopic beat handling
 - [x] Day 5: validation on a public recording
 - [x] Day 6: rest vs. stress classifier
-- [ ] Day 7: embedded-friendly streaming version and report
+- [x] Day 7: embedded-friendly streaming version and report
 
 ## Day 1
 `hrv/ecg.py` generates a synthetic ECG with known beat times (plus noise and baseline
@@ -22,6 +24,8 @@ pip install -r requirements.txt
 python demo.py
 pytest
 ```
+
+The Day 7 part also needs a C compiler (`gcc` or `clang`).
 
 ![R-peak detection](figures/day1_rpeaks.png)
 
@@ -245,3 +249,76 @@ classifier only recovers the differences I put into the simulation. Real stress 
 on/off state; movement, posture, talking, caffeine and fitness change the same numbers. The rest
 reference was recorded in ideal conditions. The next honest step would be a labelled dataset such
 as WESAD or PhysioNet's driver stress recordings, with the same leave-one-person-out test.
+
+## Day 7
+A wearable cannot wait for the whole recording. `embedded/stream_hrv.c` receives **one ECG sample
+at a time** and keeps everything in one fixed struct (**2760 bytes**, no `malloc`, single-precision
+float). `hrv/streaming.py` compiles it and runs it from Python so it can be tested like the rest.
+
+| Step | Offline (Day 1 to 4) | Streaming (C) |
+|------|----------------------|---------------|
+| filter | forward and backward, no delay | causal biquads, small delay |
+| threshold | from the whole recording | adapts beat by beat, 2 s warm-up |
+| bad intervals | repaired using past and future | skipped using past values only |
+| HRV | computed from the full list | running sums (Welford's method) |
+
+**Why:** a microcontroller has little RAM and cannot look into the future. Running sums give mean,
+SDNN, RMSSD and pNN50 without storing the intervals. LF and HF are **not** in the C version: they
+need a window of past intervals and a spectrum, which costs more memory.
+
+![Streaming detector](figures/day7_streaming.png)
+
+Results from `python demo.py`, **real data** (MIT-BIH record 100, 30 min):
+
+- 2269 of 2273 beats found, no false ones. 3 of the 4 missed beats are in the 2 s warm-up.
+- The beat position is on average 9.0 ms later than the annotation (std 1.5 ms, largest 50 ms).
+  A nearly constant delay cancels out in the intervals between beats.
+- A beat is reported about 228 ms after it happens (median; largest 244 ms).
+
+| HRV over the whole record | Mean HR | SDNN (ms) | RMSSD (ms) | pNN50 (%) |
+|---------------------------|---------|-----------|------------|-----------|
+| NN-only reference (annotations) | 75.5 | 36.0 | 27.5 | 5.3 |
+| offline, no repair | 75.5 | 49.1 | 63.9 | 9.8 |
+| offline + Day 4 repair | 75.5 | 37.2 | 32.8 | 6.6 |
+| streaming C (skips 47 of 2268 intervals) | 75.4 | 38.5 | 31.7 | 6.4 |
+
+Skipping is much better than doing nothing, but RMSSD is still 4.2 ms above the reference.
+
+**Synthetic data** (10 recordings of 5 min per noise level, R wave height = 1):
+
+| Noise (std) | Missed | False | Largest RMSSD error: streaming | offline |
+|-------------|--------|-------|--------------------------------|---------|
+| 0.05 | 0 | 0 | 0.1 ms | 0.0 ms |
+| 0.10 | 0 | 0 | 0.4 ms | 0.1 ms |
+| 0.15 | 0 | 0 | 0.7 ms | 0.5 ms |
+| 0.20 | 0 | 25 | 1.1 ms | 0.5 ms |
+| 0.30 | 22 | 2597 | 46.5 ms | 115.1 ms |
+
+(3477 beats per level, counted after the warm-up.) At 0.30 noise both versions are unusable.
+
+**Limits:** it was run on a PC, **not yet on a microcontroller**, so speed and power are unknown.
+It assumes the R wave points upward (a reversed electrode needs the signal inverted). It has no
+signal-quality check, so it still prints numbers for pure noise. The first 2 s are lost, and if the
+rhythm changed suddenly and stayed changed, a few intervals would be skipped before the median
+follows. Constants were not tuned on real data.
+
+## Week 1 report
+**Goal:** measure heart rate variability from a single-lead ECG and see what it can, and cannot,
+say about stress.
+
+**Built:** synthetic ECG generator, R-peak detector, time and frequency-domain HRV, beat repair,
+a check against a public annotated recording, a rest vs. stress classifier and a streaming C
+version.
+
+**Learned:**
+1. On the real record, detection was easy (all beats found offline) but HRV was still wrong:
+   premature beats made RMSSD 1.7 to 2.9 times too high in 5-minute windows (Day 5).
+2. LF/HF is not a simple stress meter: slow breathing alone can move power into LF (Day 3).
+3. In the simulation, comparing each person with their own rest helped the classifier (Day 6).
+
+**Not shown:** that stress can be detected in real people (the Day 6 data is synthetic), that the
+detector works on noisy wearable signals or on other patients (one real record only), or that the
+code is fast enough on a real device.
+
+**Next steps for this project:** test on a labelled stress dataset, add a signal-quality check,
+run the C code on a microcontroller and measure time per sample and power.
