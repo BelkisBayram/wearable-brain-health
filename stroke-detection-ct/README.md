@@ -15,7 +15,7 @@ score can be trusted, so data leakage is handled before any training.
 **Week 1: a trustworthy baseline**
 - [x] Day 1: data audit and scan-level split
 - [x] Day 2: preprocessing from DICOM (real density in HU) and a lesion table
-- [ ] Day 3: non-image baseline and simple image features
+- [x] Day 3: non-image baseline and simple image features
 - [ ] Day 4: CNN baseline (pretrained ResNet-18), one fold
 - [ ] Day 5: 5-fold cross-validation with confidence intervals
 - [ ] Day 6: random split vs. scan-level split
@@ -59,6 +59,7 @@ pip install -r requirements.txt
 bash scripts/download_data.sh
 python scripts/day01_split.py
 python scripts/day02_preprocess.py
+python scripts/day03_baselines.py
 pytest
 ```
 
@@ -128,6 +129,42 @@ this is an area, not a volume. In 38% of the bleeding slices (5% for ischemia) m
 the lesion lies opposite another part of the lesion. There, the opposite side is not healthy tissue,
 and Day 8 must handle these slices separately.
 
+### Day 3: can a model guess "stroke" without seeing the image?
+
+**What:** three simple models (random forests, same settings, no tuning) were compared before any
+neural network. The first sees **only the scanner settings** in the DICOM header: brand, slice
+thickness, pixel size, suggested display window and number format. The second sees 19 simple numbers
+measured on the image: head size, brain density and left-right difference. The third sees both.
+
+**Why:** scanner settings say nothing about the patient's brain. If they alone can predict the label,
+the data contains a **shortcut**, and a high score does not prove that a model recognises stroke.
+
+| Model | AUC, ischemia | AUC, bleeding | Sensitivity, ischemia | Sensitivity, bleeding |
+|-------|--------------:|--------------:|----------------------:|----------------------:|
+| Scanner settings only | 0.88 (0.83-0.92) | 0.86 (0.82-0.90) | 46% (36-57) | 39% (28-51) |
+| Simple image features | 0.91 (0.89-0.94) | 0.90 (0.87-0.93) | 68% (61-74) | 59% (51-68) |
+| Both together | 0.95 (0.93-0.97) | 0.93 (0.91-0.95) | 76% (70-82) | 68% (60-76) |
+
+AUC is 0.5 for guessing and 1 for a perfect model. Each slice is scored by a model that never saw its
+scan. The alarm threshold aims at 95% specificity and is chosen on the normal slices of the other
+folds; the specificity reached was 93%, 95% and 95%. Brackets: 95% bootstrap intervals, drawing whole
+scan groups.
+
+![Baselines without a neural network](figures/day03_baselines.png)
+
+**Result:** the model that never sees the image reaches an AUC of about 0.87. The clearest clue is the
+display window: 10% of the slices with window 35/80 show a stroke, but 90% of those with window 40/80.
+Brand alone is almost useless (0.54). As a check, the labels were shuffled between scans three times;
+the AUC then fell to 0.42-0.50, so the pipeline itself does not leak the answer.
+
+**What it means:** from now on a neural network must be compared with these numbers, not with 0.5.
+
+**Limitation:** this shows that a shortcut *exists*, not that a neural network uses it. Our network will
+get HU pixels, not the header, so it could only notice such settings indirectly, for example through
+noise or sharpness. That is tested in week 2. Also, stroke slices always contain the lesion, while
+normal slices come from any height of the head, so head size is a small clue too (0.67 alone).
+Some patients may have scans in two folds.
+
 ---
 
 ## Türkçe
@@ -143,7 +180,7 @@ iyi bir model; bu yüzden eğitimden önce veri sızıntısı ele alınıyor.
 **1. hafta: güvenilir bir başlangıç modeli**
 - [x] 1. gün: veri denetimi ve tarama düzeyinde bölme
 - [x] 2. gün: DICOM'dan ön işleme (gerçek yoğunluk, HU) ve lezyon tablosu
-- [ ] 3. gün: görüntüsüz başlangıç modeli ve basit görüntü öznitelikleri
+- [x] 3. gün: görüntüsüz başlangıç modeli ve basit görüntü öznitelikleri
 - [ ] 4. gün: CNN başlangıç modeli (ön eğitimli ResNet-18), tek kat
 - [ ] 5. gün: güven aralıklarıyla 5 katlı çapraz doğrulama
 - [ ] 6. gün: rastgele bölme ile tarama düzeyinde bölme karşılaştırması
@@ -186,6 +223,7 @@ pip install -r requirements.txt
 bash scripts/download_data.sh
 python scripts/day01_split.py
 python scripts/day02_preprocess.py
+python scripts/day03_baselines.py
 pytest
 ```
 
@@ -254,3 +292,40 @@ bulunmadığı DICOM pikselleriyle eğitiyoruz. Küp, lezyon maskelerinden de ç
 hacim değil, alan ölçümü. Kanamalı kesitlerin %38'inde (iskemide %5) lezyonun onda birinden fazlası,
 karşı tarafta yine lezyona denk geliyor. Bu kesitlerde karşı taraf sağlıklı doku sayılamaz; 8. günde
 ayrıca ele alınmaları gerekiyor.
+
+### 3. gün: model, görüntüyü görmeden "inme" diyebilir mi?
+
+**Ne yapıldı:** sinir ağına geçmeden önce üç basit model (rastgele orman, hepsi aynı ayarlarla, ince ayar
+yok) karşılaştırıldı. Birincisi **yalnızca cihaz ayarlarını** görüyor; bunlar DICOM başlığında yazan marka,
+kesit kalınlığı, piksel boyutu, önerilen görüntüleme penceresi ve sayı biçimi. İkincisi görüntüden
+ölçülen 19 basit sayıyı görüyor: baş boyutu, beyin yoğunluğu ve sağ-sol farkı. Üçüncüsü ikisini birden görüyor.
+
+**Neden:** cihaz ayarları hastanın beyni hakkında bir şey söylemez. Etiket yalnızca bunlarla tahmin
+edilebiliyorsa veride bir **kestirme yol** var demektir; o zaman yüksek skor, modelin inmeyi tanıdığını
+kanıtlamaz.
+
+| Model | AUC, iskemi | AUC, kanama | Duyarlılık, iskemi | Duyarlılık, kanama |
+|-------|------------:|------------:|-------------------:|-------------------:|
+| Yalnızca cihaz ayarları | 0,88 (0,83-0,92) | 0,86 (0,82-0,90) | %46 (36-57) | %39 (28-51) |
+| Basit görüntü öznitelikleri | 0,91 (0,89-0,94) | 0,90 (0,87-0,93) | %68 (61-74) | %59 (51-68) |
+| İkisi birlikte | 0,95 (0,93-0,97) | 0,93 (0,91-0,95) | %76 (70-82) | %68 (60-76) |
+
+AUC, rastgele tahminde 0,5, kusursuz modelde 1'dir. Her kesiti, o taramayı hiç görmemiş bir model
+puanladı. Alarm eşiği %95 özgüllüğü hedefliyor ve diğer katların normal kesitlerinden seçiliyor; ulaşılan
+özgüllük sırasıyla %93, %95 ve %95 oldu. Parantez içi: tarama gruplarını bütün olarak çeken %95 bootstrap
+aralıkları.
+
+![Sinir ağı olmadan başlangıç modelleri](figures/day03_baselines.png)
+
+**Sonuç:** görüntüyü hiç görmeyen model yaklaşık 0,87 AUC'ye ulaşıyor. En belirgin ipucu görüntüleme
+penceresi: penceresi 35/80 olan kesitlerin %10'unda, 40/80 olanların ise %90'ında inme var. Marka tek
+başına neredeyse işe yaramıyor (0,54). Kontrol için etiketler taramalar arasında üç kez karıştırıldı; AUC
+0,42-0,50'ye düştü, yani yöntemin kendisi cevabı sızdırmıyor.
+
+**Anlamı:** bundan sonra sinir ağını 0,5 ile değil, bu sayılarla karşılaştırmak gerekiyor.
+
+**Sınırlama:** bu sonuç kestirme yolun *var olduğunu* gösterir, sinir ağının onu kullandığını göstermez.
+Ağımız başlığı değil HU piksellerini görecek; bu ayarları ancak dolaylı olarak, örneğin gürültü veya
+keskinlik üzerinden fark edebilir. Bunu 2. haftada test edeceğiz. Ayrıca inmeli kesitler her zaman
+lezyonu içerirken normal kesitler başın her yüksekliğinden geliyor; bu yüzden baş boyutu da küçük bir ipucu
+(tek başına 0,67). Bazı hastaların taramaları iki ayrı katta olabilir.
