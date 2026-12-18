@@ -1,0 +1,261 @@
+{
+  "fold": 0,
+  "image_size": 192,
+  "epochs": 5,
+  "seed": 0,
+  "batch": 32,
+  "learning_rate": 0.0003,
+  "training_slices": 3993,
+  "training_scan_groups": 397,
+  "threshold_slices": 569,
+  "threshold_scan_groups": 51,
+  "scored_slices": 1137,
+  "scored_scan_groups": 113,
+  "locked_test_slices_used": 0,
+  "training_minutes": 13.4,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5228,
+      "minutes": 2.72,
+      "threshold_scans_auc": 0.9288
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.2304,
+      "minutes": 2.72,
+      "threshold_scans_auc": 0.9773
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.162,
+      "minutes": 2.5,
+      "threshold_scans_auc": 0.9711
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.1287,
+      "minutes": 2.36,
+      "threshold_scans_auc": 0.9771
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.1094,
+      "minutes": 2.49,
+      "threshold_scans_auc": 0.9782
+    }
+  ],
+  "threshold": 0.0954,
+  "models": {
+    "ResNet-18 (ImageNet start)": {
+      "auc": [
+        0.9555,
+        0.9283,
+        0.9764
+      ],
+      "auc_ischemia": [
+        0.9417,
+        0.9037,
+        0.9727
+      ],
+      "sensitivity_ischemia": [
+        0.8454,
+        0.7482,
+        0.932
+      ],
+      "auc_bleeding": [
+        0.9697,
+        0.9425,
+        0.9882
+      ],
+      "sensitivity_bleeding": [
+        0.9149,
+        0.8264,
+        0.9755
+      ],
+      "specificity": [
+        0.8874,
+        0.8337,
+        0.9339
+      ]
+    },
+    "Scanner settings only": {
+      "auc": [
+        0.8586,
+        0.7793,
+        0.9298
+      ],
+      "auc_ischemia": [
+        0.8196,
+        0.7062,
+        0.9204
+      ],
+      "sensitivity_ischemia": [
+        0.2938,
+        0.103,
+        0.5051
+      ],
+      "auc_bleeding": [
+        0.8989,
+        0.8145,
+        0.9595
+      ],
+      "sensitivity_bleeding": [
+        0.4947,
+        0.2396,
+        0.7154
+      ],
+      "specificity": [
+        0.9377,
+        0.8633,
+        0.9912
+      ]
+    },
+    "Simple image features": {
+      "auc": [
+        0.9071,
+        0.8636,
+        0.9408
+      ],
+      "auc_ischemia": [
+        0.9203,
+        0.8677,
+        0.9601
+      ],
+      "sensitivity_ischemia": [
+        0.5979,
+        0.441,
+        0.7487
+      ],
+      "auc_bleeding": [
+        0.8936,
+        0.8249,
+        0.9416
+      ],
+      "sensitivity_bleeding": [
+        0.5745,
+        0.3793,
+        0.7264
+      ],
+      "specificity": [
+        0.9563,
+        0.9269,
+        0.9798
+      ]
+    },
+    "Both together": {
+      "auc": [
+        0.9474,
+        0.9125,
+        0.973
+      ],
+      "auc_ischemia": [
+        0.9574,
+        0.9186,
+        0.9839
+      ],
+      "sensitivity_ischemia": [
+        0.732,
+        0.5855,
+        0.8593
+      ],
+      "auc_bleeding": [
+        0.9371,
+        0.8824,
+        0.9717
+      ],
+      "sensitivity_bleeding": [
+        0.6489,
+        0.4708,
+        0.795
+      ],
+      "specificity": [
+        0.9682,
+        0.9381,
+        0.9914
+      ]
+    }
+  },
+  "sensitivity_with_threshold_set_on_scored_fold": {
+    "ResNet-18 (ImageNet start)": {
+      "sensitivity_ischemia": 0.6443,
+      "sensitivity_bleeding": 0.8511
+    },
+    "Scanner settings only": {
+      "sensitivity_ischemia": 0.2938,
+      "sensitivity_bleeding": 0.4947
+    },
+    "Simple image features": {
+      "sensitivity_ischemia": 0.6237,
+      "sensitivity_bleeding": 0.5745
+    },
+    "Both together": {
+      "sensitivity_ischemia": 0.7577,
+      "sensitivity_bleeding": 0.6968
+    }
+  },
+  "cnn_minus_forest": {
+    "Scanner settings only": {
+      "auc_ischemia": [
+        0.1221,
+        0.0217,
+        0.2291
+      ],
+      "auc_bleeding": [
+        0.0709,
+        0.0133,
+        0.1461
+      ]
+    },
+    "Simple image features": {
+      "auc_ischemia": [
+        0.0214,
+        -0.0241,
+        0.0767
+      ],
+      "auc_bleeding": [
+        0.0761,
+        0.0392,
+        0.1308
+      ]
+    },
+    "Both together": {
+      "auc_ischemia": [
+        -0.0158,
+        -0.0458,
+        0.0103
+      ],
+      "auc_bleeding": [
+        0.0326,
+        0.0091,
+        0.0677
+      ]
+    }
+  },
+  "auc_within_one_display_window": {
+    "40/100": {
+      "slices": 466,
+      "stroke_share": 0.3,
+      "ResNet-18 (ImageNet start)": 0.9522,
+      "Scanner settings only": 0.8245,
+      "Simple image features": 0.9327,
+      "Both together": 0.9628
+    },
+    "35/80": {
+      "slices": 294,
+      "stroke_share": 0.099,
+      "ResNet-18 (ImageNet start)": 0.9262,
+      "Scanner settings only": 0.8565,
+      "Simple image features": 0.7779,
+      "Both together": 0.8981
+    },
+    "40/120": {
+      "slices": 232,
+      "stroke_share": 0.409,
+      "ResNet-18 (ImageNet start)": 0.9289,
+      "Scanner settings only": 0.7779,
+      "Simple image features": 0.8851,
+      "Both together": 0.8983
+    }
+  }
+}

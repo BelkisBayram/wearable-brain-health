@@ -16,7 +16,7 @@ score can be trusted, so data leakage is handled before any training.
 - [x] Day 1: data audit and scan-level split
 - [x] Day 2: preprocessing from DICOM (real density in HU) and a lesion table
 - [x] Day 3: non-image baseline and simple image features
-- [ ] Day 4: CNN baseline (pretrained ResNet-18), one fold
+- [x] Day 4: CNN baseline (pretrained ResNet-18), one fold
 - [ ] Day 5: 5-fold cross-validation with confidence intervals
 - [ ] Day 6: random split vs. scan-level split
 - [ ] Day 7: week 1 report
@@ -60,6 +60,7 @@ bash scripts/download_data.sh
 python scripts/day01_split.py
 python scripts/day02_preprocess.py
 python scripts/day03_baselines.py
+python scripts/day04_cnn.py   # about 15 min on 2 CPU cores
 pytest
 ```
 
@@ -165,6 +166,46 @@ noise or sharpness. That is tested in week 2. Also, stroke slices always contain
 normal slices come from any height of the head, so head size is a small clue too (0.67 alone).
 Some patients may have scans in two folds.
 
+### Day 4: a first neural network (one fold)
+
+**What:** a ResNet-18 that had already learned ordinary photos (ImageNet) was fine-tuned on the HU
+slices: 192 pixels, the three windows as colour channels, random flips, small rotations and zooms,
+5 epochs, one seed. It trained on folds 1-4 (3,993 slices, 397 scan groups) and was scored on fold 0
+(1,137 slices, 113 groups). 51 scan groups of the training folds were kept aside only to choose the
+alarm threshold. Training took 13 minutes on 2 CPU cores. The Day 3 forests are scored on the same
+fold 0 slices.
+
+**Why:** this is the model the rest of the project tries to break and improve, so it must first be
+compared with the shortcut baselines, not with guessing.
+
+| Fold 0 | AUC, ischemia | AUC, bleeding | Sensitivity at 95% specificity*, ischemia | ... bleeding |
+|--------|--------------:|--------------:|---------------:|---------------:|
+| ResNet-18 | 0.94 (0.90-0.97) | **0.97** (0.94-0.99) | 64% | **85%** |
+| Forest: scanner settings + image features | **0.96** (0.92-0.98) | 0.94 (0.88-0.97) | **76%** | 70% |
+| Forest: simple image features | 0.92 (0.87-0.96) | 0.89 (0.82-0.94) | 62% | 57% |
+| Forest: scanner settings only | 0.82 (0.71-0.92) | 0.90 (0.81-0.96) | 29% | 49% |
+
+\* Here the threshold is set on the fold 0 normal slices themselves, so that all models raise
+exactly 5% false alarms. This is optimistic and only used to compare models fairly.
+
+![ROC curves on fold 0](figures/day04_cnn.png)
+
+**Result:** the network is clearly better for **bleeding** (AUC +0.03 over the best forest, 95%
+interval +0.01 to +0.07, scans resampled in pairs). For **ischemia** it is *not* better than the forest
+that also sees the scanner settings (-0.02, interval -0.05 to +0.01). Inside groups that share one
+display window, where the window cannot be the clue, the network still reaches an AUC of 0.93-0.95,
+while the settings-only forest drops to 0.78-0.86.
+
+**Honest threshold:** with the threshold chosen on the 51 set-aside scan groups, the network found 85%
+of ischemic and 91% of bleeding slices, but specificity on fold 0 was only 89% (83-93), not the
+planned 95%. A threshold copied from other scans does not keep its promise; Day 13 deals with this.
+
+**What it means:** a deep network is not automatically better than a simple model. Bleeding is bright
+and easy to see; ischemia is the hard part and the place to improve.
+
+**Limitation:** one fold, one seed and 5 epochs, so the differences are rough. Day 5 repeats this on all
+five folds.
+
 ---
 
 ## Türkçe
@@ -181,7 +222,7 @@ iyi bir model; bu yüzden eğitimden önce veri sızıntısı ele alınıyor.
 - [x] 1. gün: veri denetimi ve tarama düzeyinde bölme
 - [x] 2. gün: DICOM'dan ön işleme (gerçek yoğunluk, HU) ve lezyon tablosu
 - [x] 3. gün: görüntüsüz başlangıç modeli ve basit görüntü öznitelikleri
-- [ ] 4. gün: CNN başlangıç modeli (ön eğitimli ResNet-18), tek kat
+- [x] 4. gün: CNN başlangıç modeli (ön eğitimli ResNet-18), tek kat
 - [ ] 5. gün: güven aralıklarıyla 5 katlı çapraz doğrulama
 - [ ] 6. gün: rastgele bölme ile tarama düzeyinde bölme karşılaştırması
 - [ ] 7. gün: 1. hafta raporu
@@ -224,6 +265,7 @@ bash scripts/download_data.sh
 python scripts/day01_split.py
 python scripts/day02_preprocess.py
 python scripts/day03_baselines.py
+python scripts/day04_cnn.py   # 2 CPU çekirdeğinde yaklaşık 15 dk
 pytest
 ```
 
@@ -329,3 +371,40 @@ Ağımız başlığı değil HU piksellerini görecek; bu ayarları ancak dolayl
 keskinlik üzerinden fark edebilir. Bunu 2. haftada test edeceğiz. Ayrıca inmeli kesitler her zaman
 lezyonu içerirken normal kesitler başın her yüksekliğinden geliyor; bu yüzden baş boyutu da küçük bir ipucu
 (tek başına 0,67). Bazı hastaların taramaları iki ayrı katta olabilir.
+
+### 4. gün: ilk sinir ağı (tek kat)
+
+**Ne yapıldı:** sıradan fotoğrafları (ImageNet) önceden öğrenmiş bir ResNet-18, HU kesitleriyle ince ayar
+eğitiminden geçirildi: 192 piksel, renk kanalları olarak üç pencere, rastgele çevirme, küçük döndürme ve
+yakınlaştırma, 5 tur (epoch), tek tohum. 1-4. katlarla (3.993 kesit, 397 tarama grubu) eğitildi ve 0. katta
+(1.137 kesit, 113 grup) puanlandı. Eğitim katlarından 51 tarama grubu yalnızca alarm eşiğini seçmek için
+ayrıldı. Eğitim 2 CPU çekirdeğinde 13 dakika sürdü. 3. günün ormanları da aynı 0. kat kesitlerinde puanlandı.
+
+**Neden:** projenin geri kalanında bozmaya ve iyileştirmeye çalışacağımız model bu. Önce rastgele tahminle
+değil, kestirme yol kullanan başlangıç modelleriyle karşılaştırılması gerekiyor.
+
+| 0. kat | AUC, iskemi | AUC, kanama | %95 özgüllükte duyarlılık*, iskemi | ... kanama |
+|--------|------------:|------------:|---------------:|---------------:|
+| ResNet-18 | 0,94 (0,90-0,97) | **0,97** (0,94-0,99) | %64 | **%85** |
+| Orman: cihaz ayarları + görüntü öznitelikleri | **0,96** (0,92-0,98) | 0,94 (0,88-0,97) | **%76** | %70 |
+| Orman: basit görüntü öznitelikleri | 0,92 (0,87-0,96) | 0,89 (0,82-0,94) | %62 | %57 |
+| Orman: yalnızca cihaz ayarları | 0,82 (0,71-0,92) | 0,90 (0,81-0,96) | %29 | %49 |
+
+\* Burada eşik, bütün modeller tam olarak %5 yanlış alarm versin diye 0. katın normal kesitlerinin
+kendisinde belirlendi. Bu iyimser bir yöntemdir; yalnızca modelleri adil karşılaştırmak için kullanıldı.
+
+![0. katta ROC eğrileri](figures/day04_cnn.png)
+
+**Sonuç:** sinir ağı **kanamada** açıkça daha iyi (en iyi ormana göre AUC +0,03; taramalar eşli
+yeniden örneklenerek %95 aralık +0,01 ile +0,07). **İskemide** ise cihaz ayarlarını da gören ormandan
+*daha iyi değil* (-0,02; aralık -0,05 ile +0,01). Aynı görüntüleme penceresini paylaşan, yani pencerenin
+ipucu olamayacağı gruplarda ağın AUC'si yine 0,93-0,95; yalnızca ayarları gören orman ise 0,78-0,86'ya düşüyor.
+
+**Dürüst eşik:** eşik, ayrılan 51 tarama grubunda seçildiğinde ağ iskemik kesitlerin %85'ini, kanamalıların
+%91'ini buldu; ama 0. kattaki özgüllük planlanan %95 değil, yalnızca %89 (83-93) oldu. Başka taramalardan
+alınan bir eşik sözünü tutmuyor; bu konu 13. günde ele alınacak.
+
+**Anlamı:** derin bir ağ kendiliğinden basit bir modelden daha iyi olmuyor. Kanama parlak ve kolay
+görülüyor; zor olan ve iyileştirilmesi gereken kısım iskemi.
+
+**Sınırlama:** tek kat, tek tohum ve 5 tur; farklar kaba. 5. gün aynı işi beş katın hepsinde tekrarlıyor.
