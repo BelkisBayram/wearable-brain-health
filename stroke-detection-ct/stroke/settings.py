@@ -3,6 +3,7 @@
 If a model can guess "stroke" from these numbers alone, the data set contains a shortcut.
 """
 import pandas as pd
+from sklearn.metrics import roc_auc_score
 
 from stroke.data import read_header
 from stroke.scans import GE, SIEMENS, TOSHIBA
@@ -57,3 +58,22 @@ def settings_table(index):
 def one_hot(table):
     """Text columns (brand, rescale type) become 0/1 columns."""
     return pd.get_dummies(table, dtype=float)
+
+
+def auc_within_window(scored, models, min_slices=100, min_per_class=20):
+    """AUC inside groups that share one display window: here the window cannot be the clue.
+
+    scored: slice table (label, image, stroke); models: {name: probabilities in the same order}.
+    """
+    table = settings_table(scored)
+    window = (table.window_level.map("{:g}".format) + "/" + table.window_width.map("{:g}".format)).to_numpy()
+    out = {}
+    for value in pd.Series(window).value_counts().index:
+        rows = window == value
+        part = scored[rows]
+        if rows.sum() < min_slices or part.stroke.nunique() < 2 or part.stroke.value_counts().min() < min_per_class:
+            continue
+        out[value] = {"slices": int(rows.sum()), "stroke_share": round(float(part.stroke.mean()), 3)}
+        out[value] |= {name: round(float(roc_auc_score(part.stroke, p[rows])), 4)
+                       for name, p in models.items()}
+    return out

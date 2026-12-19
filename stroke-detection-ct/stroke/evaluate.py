@@ -88,3 +88,46 @@ def sensitivity_at_exact_specificity(label, probability, specificity=SPECIFICITY
     threshold = np.quantile(probability[label == "Normal"], specificity)
     return {f"sensitivity_{name.lower()}": round(float((probability[label == name] > threshold).mean()), 4)
             for name in TYPES}
+
+
+def per_fold_scores(table, threshold=None):
+    """scores() for each fold on its own: {fold: {score: value}}. Same threshold rule as
+    scores_with_interval. Shows how much the result moves from one fold to the next."""
+    if threshold is None:
+        threshold = thresholds_from_other_folds(table.probability, table.label != "Normal", table.fold)
+    alarm = (table.probability > threshold).to_numpy()
+    out = {}
+    for k in sorted(table.fold.unique()):
+        rows = (table.fold == k).to_numpy()
+        part = scores(table.label[rows], table.probability[rows], alarm[rows])
+        out[int(k)] = {name: round(float(v), 4) for name, v in part.items()}
+    return out
+
+
+def _sensitivity_within_folds(label, probability, fold, specificity):
+    """Threshold per fold on that fold's own normal slices, then sensitivity per type, pooled."""
+    alarm = np.zeros(len(label), bool)
+    for k in np.unique(fold):
+        rows = fold == k
+        alarm[rows] = probability[rows] > np.quantile(probability[rows & (label == "Normal")], specificity)
+    return {f"sensitivity_{name.lower()}": alarm[label == name].mean() for name in TYPES}
+
+
+def sensitivity_at_specificity_with_interval(table, specificity=SPECIFICITY, repeats=2000, seed=0):
+    """Sensitivity when each fold's threshold gives exactly 95% specificity on its own normal slices.
+
+    Optimistic (the threshold sees the scored normals) but equal for every model, so it is used only
+    to compare models at the same false-alarm rate. The bootstrap draws whole scan groups and sets
+    the thresholds again inside every draw.
+    """
+    label, probability, fold = (table[c].to_numpy() for c in ("label", "probability", "fold"))
+    codes, groups = pd.factorize(table.scan)
+    rng = np.random.default_rng(seed)
+    members = [np.flatnonzero(codes == g) for g in range(len(groups))]
+    draws = []
+    for _ in range(repeats):
+        rows = np.concatenate([members[g] for g in rng.integers(0, len(groups), len(groups))])
+        draws.append(_sensitivity_within_folds(label[rows], probability[rows], fold[rows], specificity))
+    low, high = pd.DataFrame(draws).quantile([0.025, 0.975]).to_numpy()
+    point = _sensitivity_within_folds(label, probability, fold, specificity)
+    return {k: [round(float(v), 4) for v in (point[k], low[i], high[i])] for i, k in enumerate(point)}

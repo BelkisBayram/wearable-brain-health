@@ -16,44 +16,18 @@ import numpy as np
 import pandas as pd
 import torch
 from sklearn.metrics import roc_auc_score, roc_curve
-from sklearn.model_selection import StratifiedGroupKFold
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
-from stroke import cnn, settings
+from stroke import cnn
 from stroke.evaluate import (SPECIFICITY, TYPES, paired_auc_difference, scores_with_interval,
                              sensitivity_at_exact_specificity, thresholds_from_other_folds)
-from stroke.splits import TEST
+from stroke.settings import auc_within_window
+from stroke.splits import TEST, threshold_scans
 
 CACHE = BASE / "data/cache"
 FOLD, SIZE, EPOCHS, SEED = 0, 192, 5, 0
 MODEL = "ResNet-18 (ImageNet start)"
-
-
-def threshold_scans(index, train, parts=8, seed=SEED):
-    """About 1/parts of the training scan groups, stratified by class: they choose the threshold."""
-    rows = np.flatnonzero(train)
-    split = StratifiedGroupKFold(parts, shuffle=True, random_state=seed)
-    _, held = next(split.split(rows, index.label.to_numpy()[rows], index.scan.to_numpy()[rows]))
-    out = np.zeros(len(index), bool)
-    out[rows[held]] = True
-    return out
-
-
-def auc_within_window(scored, models):
-    """AUC inside groups that share one display window: here the window cannot be the clue."""
-    table = settings.settings_table(scored)
-    window = (table.window_level.map("{:g}".format) + "/" + table.window_width.map("{:g}".format)).to_numpy()
-    out = {}
-    for value in pd.Series(window).value_counts().index:
-        rows = window == value
-        part = scored[rows]
-        if rows.sum() < 100 or part.stroke.nunique() < 2 or part.stroke.value_counts().min() < 20:
-            continue
-        out[value] = {"slices": int(rows.sum()), "stroke_share": round(float(part.stroke.mean()), 3)}
-        out[value] |= {name: round(float(roc_auc_score(part.stroke, p[rows])), 4)
-                       for name, p in models.items()}
-    return out
 
 
 SHORT = {MODEL: "ResNet-18", "Both together": "Forest: settings + features",
@@ -145,7 +119,7 @@ def main():
     index = pd.read_csv(CACHE / "index.csv")
     assert not (index.fold == TEST).any()
     scored = (index.fold == FOLD).to_numpy()
-    held = threshold_scans(index, ~scored)
+    held = threshold_scans(index, ~scored, seed=SEED)
     train = ~scored & ~held
     assert not set(index.scan[train]) & (set(index.scan[held]) | set(index.scan[scored]))
     if "--report-only" in sys.argv:

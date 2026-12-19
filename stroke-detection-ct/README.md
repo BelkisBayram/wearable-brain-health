@@ -17,7 +17,7 @@ score can be trusted, so data leakage is handled before any training.
 - [x] Day 2: preprocessing from DICOM (real density in HU) and a lesion table
 - [x] Day 3: non-image baseline and simple image features
 - [x] Day 4: CNN baseline (pretrained ResNet-18), one fold
-- [ ] Day 5: 5-fold cross-validation with confidence intervals
+- [x] Day 5: 5-fold cross-validation with confidence intervals
 - [ ] Day 6: random split vs. scan-level split
 - [ ] Day 7: week 1 report
 
@@ -61,6 +61,7 @@ python scripts/day01_split.py
 python scripts/day02_preprocess.py
 python scripts/day03_baselines.py
 python scripts/day04_cnn.py   # about 15 min on 2 CPU cores
+python scripts/day05_crossval.py   # about 85 min on 2 CPU cores
 pytest
 ```
 
@@ -206,6 +207,51 @@ and easy to see; ischemia is the hard part and the place to improve.
 **Limitation:** one fold, one seed and 5 epochs, so the differences are rough. Day 5 repeats this on all
 five folds.
 
+### Day 5: the same network on all five folds
+
+**What:** the Day 4 recipe (ResNet-18, 192 pixels, 5 epochs, one seed) was trained five times. Each
+time one fold is left out and scored, so every one of the 5,699 development slices (561 scan groups)
+gets a score from a model that never saw its scan. As on Day 4, each model keeps 1/8 of its training
+scan groups aside only to choose its alarm threshold. Training took 15-17 minutes per fold.
+
+**Why:** one fold of about 110 scans is a small sample; a lucky or unlucky fold can move the result.
+Five folds use all the development data and show how much the score moves from fold to fold.
+
+| All 5 folds | AUC, ischemia | AUC, bleeding | Sensitivity at 95% specificity*, ischemia | ... bleeding |
+|-------------|--------------:|--------------:|--------------:|--------------:|
+| ResNet-18 | 0.94 (0.92-0.96) | **0.97** (0.96-0.98) | 74% (65-82) | **90%** (82-94) |
+| Forest: scanner settings + image features | **0.95** (0.93-0.97) | 0.93 (0.91-0.95) | **76%** (68-83) | 66% (54-77) |
+| Forest: simple image features | 0.91 (0.89-0.94) | 0.90 (0.87-0.93) | 70% (62-77) | 59% (50-68) |
+| Forest: scanner settings only | 0.88 (0.84-0.91) | 0.86 (0.82-0.90) | 55% (35-69) | 44% (28-62) |
+
+\* Each fold's threshold is set on that fold's own normal slices, so that every model raises exactly
+5% false alarms there (optimistic, only for a fair comparison). Brackets: 95% bootstrap intervals,
+drawing whole scan groups and setting the thresholds again in every draw.
+
+![AUC on five folds](figures/day05_crossval.png)
+
+**Result:** Day 4 holds up on all five folds. The network is better than the best forest for
+**bleeding** (AUC +0.04, interval +0.02 to +0.06) but not for **ischemia** (-0.01, interval -0.03 to
++0.01). One fold to the next, the network's AUC moved between 0.93 and 0.97 for ischemia and between
+0.95 and 0.99 for bleeding.
+
+**Honest threshold:** with each model's own set-aside scans choosing the threshold, the network found
+81% (76-86) of ischemic and 93% (89-96) of bleeding slices, but specificity was 92% (90-94) instead
+of 95%, and between 89% and 95% depending on the fold. The chosen thresholds ranged from 0.10 to 0.51:
+five models trained the same way give very different probabilities for the same kind of slice.
+
+**Repeat check:** fold 0 was trained again with the Day 4 settings. AUC was 0.96 both times (0.956 and
+0.960), but the probabilities were not identical (correlation 0.96): CPU training is not exactly
+repeatable, so differences of about 0.01 between two models mean little. Day 17 repeats seeds.
+
+**What it means for the project:** this 5-fold score is the reference for weeks 2 and 3. Bleeding is
+solved well; ischemia is where the network has not yet shown that it sees more than a simple model
+with scanner settings.
+
+**Limitation:** one seed and 5 epochs. Pooling the scores of five different models into one AUC is
+slightly unfair to the network, because its probabilities are not on the same scale in every fold;
+the mean of the single-fold AUCs is a little higher (0.94 and 0.98).
+
 ---
 
 ## Türkçe
@@ -223,7 +269,7 @@ iyi bir model; bu yüzden eğitimden önce veri sızıntısı ele alınıyor.
 - [x] 2. gün: DICOM'dan ön işleme (gerçek yoğunluk, HU) ve lezyon tablosu
 - [x] 3. gün: görüntüsüz başlangıç modeli ve basit görüntü öznitelikleri
 - [x] 4. gün: CNN başlangıç modeli (ön eğitimli ResNet-18), tek kat
-- [ ] 5. gün: güven aralıklarıyla 5 katlı çapraz doğrulama
+- [x] 5. gün: güven aralıklarıyla 5 katlı çapraz doğrulama
 - [ ] 6. gün: rastgele bölme ile tarama düzeyinde bölme karşılaştırması
 - [ ] 7. gün: 1. hafta raporu
 
@@ -266,6 +312,7 @@ python scripts/day01_split.py
 python scripts/day02_preprocess.py
 python scripts/day03_baselines.py
 python scripts/day04_cnn.py   # 2 CPU çekirdeğinde yaklaşık 15 dk
+python scripts/day05_crossval.py   # 2 CPU çekirdeğinde yaklaşık 85 dk
 pytest
 ```
 
@@ -408,3 +455,47 @@ alınan bir eşik sözünü tutmuyor; bu konu 13. günde ele alınacak.
 görülüyor; zor olan ve iyileştirilmesi gereken kısım iskemi.
 
 **Sınırlama:** tek kat, tek tohum ve 5 tur; farklar kaba. 5. gün aynı işi beş katın hepsinde tekrarlıyor.
+
+### 5. gün: aynı ağ beş katın hepsinde
+
+**Ne yapıldı:** 4. günün tarifi (ResNet-18, 192 piksel, 5 tur, tek tohum) beş kez eğitildi. Her seferinde
+bir kat dışarıda bırakılıp puanlandı; böylece geliştirme verisindeki 5.699 kesitin (561 tarama grubu) her
+biri, kendi taramasını hiç görmemiş bir modelden puan aldı. 4. gündeki gibi her model, eğitim tarama
+gruplarının sekizde birini yalnızca alarm eşiğini seçmek için ayırdı. Eğitim kat başına 15-17 dakika sürdü.
+
+**Neden:** yaklaşık 110 taramalık tek bir kat küçük bir örnek; şanslı ya da şanssız bir kat sonucu
+değiştirebilir. Beş kat, geliştirme verisinin tamamını kullanır ve skorun kattan kata ne kadar oynadığını gösterir.
+
+| 5 katın tamamı | AUC, iskemi | AUC, kanama | %95 özgüllükte duyarlılık*, iskemi | ... kanama |
+|----------------|------------:|------------:|--------------:|--------------:|
+| ResNet-18 | 0,94 (0,92-0,96) | **0,97** (0,96-0,98) | %74 (65-82) | **%90** (82-94) |
+| Orman: cihaz ayarları + görüntü öznitelikleri | **0,95** (0,93-0,97) | 0,93 (0,91-0,95) | **%76** (68-83) | %66 (54-77) |
+| Orman: basit görüntü öznitelikleri | 0,91 (0,89-0,94) | 0,90 (0,87-0,93) | %70 (62-77) | %59 (50-68) |
+| Orman: yalnızca cihaz ayarları | 0,88 (0,84-0,91) | 0,86 (0,82-0,90) | %55 (35-69) | %44 (28-62) |
+
+\* Her katın eşiği, o katın kendi normal kesitlerinde belirlendi; böylece her model orada tam olarak %5
+yanlış alarm veriyor (iyimser bir yöntem, yalnızca adil karşılaştırma için). Parantez içi: tarama gruplarını
+bütün olarak çeken ve her çekilişte eşikleri yeniden belirleyen %95 bootstrap aralıkları.
+
+![Beş katta AUC](figures/day05_crossval.png)
+
+**Sonuç:** 4. günün bulgusu beş katın hepsinde geçerli. Ağ, **kanamada** en iyi ormandan daha iyi (AUC
++0,04; aralık +0,02 ile +0,06), **iskemide** ise değil (-0,01; aralık -0,03 ile +0,01). Ağın AUC'si kattan
+kata iskemide 0,93 ile 0,97, kanamada 0,95 ile 0,99 arasında değişti.
+
+**Dürüst eşik:** eşiği her modelin kendi ayırdığı taramalar seçtiğinde ağ, iskemik kesitlerin %81'ini
+(76-86), kanamalıların %93'ünü (89-96) buldu; ama özgüllük %95 değil %92 (90-94) oldu ve kata göre %89 ile
+%95 arasında değişti. Seçilen eşikler 0,10 ile 0,51 arasındaydı: aynı şekilde eğitilen beş model, aynı tür
+kesite çok farklı olasılıklar veriyor.
+
+**Tekrar kontrolü:** 0. kat, 4. günün ayarlarıyla yeniden eğitildi. AUC iki seferde de 0,96 oldu (0,956 ve
+0,960), ama olasılıklar birebir aynı değildi (korelasyon 0,96): CPU'da eğitim tam olarak tekrarlanamıyor;
+bu yüzden iki model arasındaki 0,01 civarındaki farklar pek bir şey ifade etmiyor. 17. gün farklı tohumlarla
+tekrarlıyor.
+
+**Proje için anlamı:** bu 5 katlı skor, 2. ve 3. haftanın referansı. Kanama iyi çözülüyor; iskemide ise ağ,
+cihaz ayarlarını da gören basit bir modelden fazlasını gördüğünü henüz kanıtlayamadı.
+
+**Sınırlama:** tek tohum ve 5 tur. Beş farklı modelin puanlarını tek bir AUC'de birleştirmek ağ için biraz
+haksız, çünkü olasılıkları her katta aynı ölçekte değil; tek tek katların AUC ortalaması biraz daha yüksek
+(0,94 ve 0,98).
