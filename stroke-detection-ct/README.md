@@ -18,7 +18,7 @@ score can be trusted, so data leakage is handled before any training.
 - [x] Day 3: non-image baseline and simple image features
 - [x] Day 4: CNN baseline (pretrained ResNet-18), one fold
 - [x] Day 5: 5-fold cross-validation with confidence intervals
-- [ ] Day 6: random split vs. scan-level split
+- [x] Day 6: random split vs. scan-level split
 - [ ] Day 7: week 1 report
 
 **Week 2: is it really looking at the stroke?**
@@ -62,6 +62,7 @@ python scripts/day02_preprocess.py
 python scripts/day03_baselines.py
 python scripts/day04_cnn.py   # about 15 min on 2 CPU cores
 python scripts/day05_crossval.py   # about 85 min on 2 CPU cores
+python scripts/day06_random_split.py   # about 70 min on 2 CPU cores
 pytest
 ```
 
@@ -252,6 +253,45 @@ with scanner settings.
 slightly unfair to the network, because its probabilities are not on the same scale in every fold;
 the mean of the single-fold AUCs is a little higher (0.94 and 0.98).
 
+### Day 6: what if the slices are split at random?
+
+**What:** the Day 5 network was trained again with exactly the same recipe and on the same 5,699
+slices. Only the split changed: the five folds were drawn **slice by slice**, a common shortcut,
+without looking at which scan a slice comes from. Now 99.5% of the scored slices
+have a neighbouring slice of the same scan in the training data. Every slice then has two scores,
+one from each split, so the two are compared on the very same slices. Training took 13-15 minutes
+per fold.
+
+**Why:** this is claim 1 of the planned paper. A score is only useful if it predicts how the model
+will do on a **new patient**, and a new patient's scan is never in the training data.
+
+| Same slices, 5 folds | AUC, ischemia | AUC, bleeding | Sensitivity at 95% specificity*, ischemia | ... bleeding |
+|----------------------|--------------:|--------------:|--------------:|--------------:|
+| Random slice split (leaky) | 0.98 (0.97-0.99) | 0.99 (0.98-0.99) | 90% (86-94) | 95% (93-97) |
+| Scan-level split (Day 5) | 0.94 (0.92-0.96) | 0.97 (0.96-0.98) | 74% (65-82) | 90% (82-94) |
+
+\* Threshold set on each fold's own normal slices, as on Day 5. Brackets: 95% bootstrap intervals,
+drawing whole scan groups.
+
+![Random split vs. scan-level split](figures/day06_random_vs_scan.png)
+
+**Result:** the random split makes the same network look clearly better. For **ischemia** the AUC rises
+by 0.04 (95% interval +0.02 to +0.05, scans resampled in pairs) and the sensitivity from 74% to 90%.
+For **bleeding** the gain is smaller (AUC +0.01, interval +0.005 to +0.02). With the random split the
+network would also beat the best forest on ischemia (0.98 vs. 0.95), which on Day 5 it did not.
+
+**Hidden second effect:** with the random split, the threshold chosen on set-aside slices seemed to keep
+its promise (specificity 94%, 93-96, instead of 92%), because those set-aside slices were leaky too. A
+leaky split inflates not only the score but also our trust in the threshold.
+
+**What it means:** the inflation is largest exactly where the task is hardest. Ischemia is faint, so a
+network that has seen the neighbouring slice of the same scan can recognise the patient instead of the
+lesion. Every number in this project is therefore measured with the scan-level split.
+
+**Limitation:** one seed and one random draw of the folds; CPU training is not exactly repeatable
+(Day 5), but the ischemia gap of 0.04 is about four times larger than that noise. Groups are scans, not
+patients, so even the scan-level split may still be slightly optimistic.
+
 ---
 
 ## Türkçe
@@ -270,7 +310,7 @@ iyi bir model; bu yüzden eğitimden önce veri sızıntısı ele alınıyor.
 - [x] 3. gün: görüntüsüz başlangıç modeli ve basit görüntü öznitelikleri
 - [x] 4. gün: CNN başlangıç modeli (ön eğitimli ResNet-18), tek kat
 - [x] 5. gün: güven aralıklarıyla 5 katlı çapraz doğrulama
-- [ ] 6. gün: rastgele bölme ile tarama düzeyinde bölme karşılaştırması
+- [x] 6. gün: rastgele bölme ile tarama düzeyinde bölme karşılaştırması
 - [ ] 7. gün: 1. hafta raporu
 
 **2. hafta: model gerçekten inmeye mi bakıyor?**
@@ -313,6 +353,7 @@ python scripts/day02_preprocess.py
 python scripts/day03_baselines.py
 python scripts/day04_cnn.py   # 2 CPU çekirdeğinde yaklaşık 15 dk
 python scripts/day05_crossval.py   # 2 CPU çekirdeğinde yaklaşık 85 dk
+python scripts/day06_random_split.py   # 2 CPU çekirdeğinde yaklaşık 70 dk
 pytest
 ```
 
@@ -499,3 +540,41 @@ cihaz ayarlarını da gören basit bir modelden fazlasını gördüğünü henü
 **Sınırlama:** tek tohum ve 5 tur. Beş farklı modelin puanlarını tek bir AUC'de birleştirmek ağ için biraz
 haksız, çünkü olasılıkları her katta aynı ölçekte değil; tek tek katların AUC ortalaması biraz daha yüksek
 (0,94 ve 0,98).
+
+### 6. gün: kesitler rastgele bölünürse ne olur?
+
+**Ne yapıldı:** 5. günün ağı tam olarak aynı tarifle ve aynı 5.699 kesitle yeniden eğitildi. Yalnızca
+bölme değişti: beş kat, sık yapılan bir kolaylıkla **kesit kesit**, kesitin hangi taramadan geldiğine
+bakılmadan çekildi. Artık puanlanan kesitlerin %99,5'inin, aynı taramadan
+komşu bir kesiti eğitim verisinde bulunuyor. Böylece her kesitin iki puanı oluyor, her bölmeden bir tane;
+iki bölme tam olarak aynı kesitler üzerinde karşılaştırılıyor. Eğitim kat başına 13-15 dakika sürdü.
+
+**Neden:** bu, planlanan makalenin 1. iddiası. Bir skor ancak modelin **yeni bir hastada** nasıl
+çalışacağını öngörüyorsa işe yarar; yeni bir hastanın taraması ise hiçbir zaman eğitim verisinde olmaz.
+
+| Aynı kesitler, 5 kat | AUC, iskemi | AUC, kanama | %95 özgüllükte duyarlılık*, iskemi | ... kanama |
+|----------------------|------------:|------------:|--------------:|--------------:|
+| Rastgele kesit bölmesi (sızıntılı) | 0,98 (0,97-0,99) | 0,99 (0,98-0,99) | %90 (86-94) | %95 (93-97) |
+| Tarama düzeyinde bölme (5. gün) | 0,94 (0,92-0,96) | 0,97 (0,96-0,98) | %74 (65-82) | %90 (82-94) |
+
+\* Eşik, 5. gündeki gibi her katın kendi normal kesitlerinde belirlendi. Parantez içi: tarama gruplarını
+bütün olarak çeken %95 bootstrap aralıkları.
+
+![Rastgele bölme ve tarama düzeyinde bölme](figures/day06_random_vs_scan.png)
+
+**Sonuç:** rastgele bölme, aynı ağı açıkça daha iyi gösteriyor. **İskemide** AUC 0,04 artıyor (taramalar
+eşli yeniden örneklenerek %95 aralık +0,02 ile +0,05), duyarlılık da %74'ten %90'a çıkıyor. **Kanamada**
+kazanç daha küçük (AUC +0,01; aralık +0,005 ile +0,02). Rastgele bölmeyle ağ, iskemide en iyi ormanı da
+geçmiş görünürdü (0,98'e karşı 0,95); 5. günde geçememişti.
+
+**Gizli ikinci etki:** rastgele bölmede, ayrılan kesitlerden seçilen eşik sözünü tutuyor gibi görünüyordu
+(özgüllük %92 yerine %94; 93-96), çünkü ayrılan o kesitler de sızıntılıydı. Sızıntılı bir bölme yalnızca
+skoru değil, eşiğe duyduğumuz güveni de şişiriyor.
+
+**Anlamı:** şişme tam da görevin en zor olduğu yerde en büyük. İskemi soluk görünür; aynı taramanın komşu
+kesitini görmüş bir ağ, lezyonu değil hastayı tanıyabilir. Bu yüzden projedeki her sayı tarama düzeyinde
+bölmeyle ölçülüyor.
+
+**Sınırlama:** tek tohum ve katların tek bir rastgele çekilişi; CPU'da eğitim tam olarak tekrarlanamıyor
+(5. gün), ama iskemideki 0,04'lük fark bu gürültünün yaklaşık dört katı. Gruplar hasta değil tarama
+olduğu için tarama düzeyinde bölme bile hâlâ biraz iyimser olabilir.

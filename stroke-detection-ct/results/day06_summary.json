@@ -1,0 +1,409 @@
+{
+  "folds": 5,
+  "image_size": 192,
+  "epochs": 5,
+  "seed": 0,
+  "scored_slices": 5699,
+  "scored_scan_groups": 561,
+  "locked_test_slices_used": 0,
+  "training_minutes": [
+    13.2,
+    12.8,
+    13.2,
+    13.6,
+    15.1
+  ],
+  "random_slice_split": {
+    "pooled_with_own_thresholds": {
+      "auc": [
+        0.9817,
+        0.9758,
+        0.987
+      ],
+      "auc_ischemia": [
+        0.9772,
+        0.9677,
+        0.9853
+      ],
+      "sensitivity_ischemia": [
+        0.9123,
+        0.8795,
+        0.9427
+      ],
+      "auc_bleeding": [
+        0.9863,
+        0.9794,
+        0.9917
+      ],
+      "sensitivity_bleeding": [
+        0.9541,
+        0.9348,
+        0.97
+      ],
+      "specificity": [
+        0.942,
+        0.927,
+        0.9554
+      ]
+    },
+    "sensitivity_at_95_specificity_within_each_fold": {
+      "sensitivity_ischemia": [
+        0.903,
+        0.8585,
+        0.938
+      ],
+      "sensitivity_bleeding": [
+        0.953,
+        0.93,
+        0.9682
+      ]
+    },
+    "per_fold": {
+      "0": {
+        "auc": 0.9844,
+        "auc_ischemia": 0.9864,
+        "sensitivity_ischemia": 0.9691,
+        "auc_bleeding": 0.9822,
+        "sensitivity_bleeding": 0.9519,
+        "specificity": 0.9025
+      },
+      "1": {
+        "auc": 0.9792,
+        "auc_ischemia": 0.9724,
+        "sensitivity_ischemia": 0.9227,
+        "auc_bleeding": 0.9863,
+        "sensitivity_bleeding": 0.9572,
+        "specificity": 0.9341
+      },
+      "2": {
+        "auc": 0.9783,
+        "auc_ischemia": 0.9777,
+        "sensitivity_ischemia": 0.9016,
+        "auc_bleeding": 0.9789,
+        "sensitivity_bleeding": 0.9362,
+        "specificity": 0.9552
+      },
+      "3": {
+        "auc": 0.9806,
+        "auc_ischemia": 0.9709,
+        "sensitivity_ischemia": 0.8814,
+        "auc_bleeding": 0.9905,
+        "sensitivity_bleeding": 0.9734,
+        "specificity": 0.9485
+      },
+      "4": {
+        "auc": 0.9872,
+        "auc_ischemia": 0.9796,
+        "sensitivity_ischemia": 0.8866,
+        "auc_bleeding": 0.9951,
+        "sensitivity_bleeding": 0.9519,
+        "specificity": 0.9697
+      }
+    },
+    "slices_whose_scan_was_in_training": 0.9946
+  },
+  "scan_level_split": {
+    "pooled_with_own_thresholds": {
+      "auc": [
+        0.9561,
+        0.9422,
+        0.9681
+      ],
+      "auc_ischemia": [
+        0.9385,
+        0.918,
+        0.9574
+      ],
+      "sensitivity_ischemia": [
+        0.8111,
+        0.7567,
+        0.8637
+      ],
+      "auc_bleeding": [
+        0.9743,
+        0.9622,
+        0.9834
+      ],
+      "sensitivity_bleeding": [
+        0.9317,
+        0.8909,
+        0.9644
+      ],
+      "specificity": [
+        0.9172,
+        0.8958,
+        0.9368
+      ]
+    },
+    "sensitivity_at_95_specificity_within_each_fold": {
+      "sensitivity_ischemia": [
+        0.7399,
+        0.6496,
+        0.8195
+      ],
+      "sensitivity_bleeding": [
+        0.8975,
+        0.816,
+        0.9447
+      ]
+    },
+    "per_fold": {
+      "0": {
+        "auc": 0.9596,
+        "auc_ischemia": 0.9435,
+        "sensitivity_ischemia": 0.8041,
+        "auc_bleeding": 0.9763,
+        "sensitivity_bleeding": 0.9255,
+        "specificity": 0.9007
+      },
+      "1": {
+        "auc": 0.946,
+        "auc_ischemia": 0.938,
+        "sensitivity_ischemia": 0.8144,
+        "auc_bleeding": 0.9543,
+        "sensitivity_bleeding": 0.861,
+        "specificity": 0.9041
+      },
+      "2": {
+        "auc": 0.9528,
+        "auc_ischemia": 0.9278,
+        "sensitivity_ischemia": 0.715,
+        "auc_bleeding": 0.9786,
+        "sensitivity_bleeding": 0.9519,
+        "specificity": 0.9474
+      },
+      "3": {
+        "auc": 0.9788,
+        "auc_ischemia": 0.9734,
+        "sensitivity_ischemia": 0.8969,
+        "auc_bleeding": 0.9845,
+        "sensitivity_bleeding": 0.9415,
+        "specificity": 0.9485
+      },
+      "4": {
+        "auc": 0.9571,
+        "auc_ischemia": 0.9296,
+        "sensitivity_ischemia": 0.8247,
+        "auc_bleeding": 0.9856,
+        "sensitivity_bleeding": 0.9786,
+        "specificity": 0.8852
+      }
+    },
+    "slices_whose_scan_was_in_training": 0.0
+  },
+  "random_minus_scan_level_auc": {
+    "auc_ischemia": [
+      0.0387,
+      0.0248,
+      0.0529
+    ],
+    "auc_bleeding": [
+      0.012,
+      0.0054,
+      0.0201
+    ]
+  },
+  "probability_correlation_between_splits": 0.923,
+  "training": [
+    {
+      "fold": 0,
+      "training_slices": 3989,
+      "threshold_slices": 570,
+      "scored_slices": 1140,
+      "scored_slices_whose_scan_was_in_training": 0.9921,
+      "training_minutes": 13.2,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.5392,
+          "minutes": 2.33,
+          "threshold_slices_auc": 0.9562
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.2483,
+          "minutes": 2.38,
+          "threshold_slices_auc": 0.9771
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.1901,
+          "minutes": 2.48,
+          "threshold_slices_auc": 0.9857
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.1445,
+          "minutes": 2.47,
+          "threshold_slices_auc": 0.9873
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.1324,
+          "minutes": 2.55,
+          "threshold_slices_auc": 0.989
+        }
+      ]
+    },
+    {
+      "fold": 1,
+      "training_slices": 3989,
+      "threshold_slices": 570,
+      "scored_slices": 1140,
+      "scored_slices_whose_scan_was_in_training": 0.986,
+      "training_minutes": 12.8,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.52,
+          "minutes": 2.35,
+          "threshold_slices_auc": 0.9548
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.2367,
+          "minutes": 2.42,
+          "threshold_slices_auc": 0.9742
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.1789,
+          "minutes": 2.34,
+          "threshold_slices_auc": 0.9819
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.1349,
+          "minutes": 2.42,
+          "threshold_slices_auc": 0.9832
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.1254,
+          "minutes": 2.32,
+          "threshold_slices_auc": 0.9847
+        }
+      ]
+    },
+    {
+      "fold": 2,
+      "training_slices": 3989,
+      "threshold_slices": 570,
+      "scored_slices": 1140,
+      "scored_slices_whose_scan_was_in_training": 0.9904,
+      "training_minutes": 13.2,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.5167,
+          "minutes": 2.42,
+          "threshold_slices_auc": 0.9455
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.2284,
+          "minutes": 2.41,
+          "threshold_slices_auc": 0.9715
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.1731,
+          "minutes": 2.35,
+          "threshold_slices_auc": 0.9806
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.127,
+          "minutes": 2.33,
+          "threshold_slices_auc": 0.9838
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.122,
+          "minutes": 2.67,
+          "threshold_slices_auc": 0.9841
+        }
+      ]
+    },
+    {
+      "fold": 3,
+      "training_slices": 3989,
+      "threshold_slices": 570,
+      "scored_slices": 1140,
+      "scored_slices_whose_scan_was_in_training": 0.993,
+      "training_minutes": 13.6,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.5127,
+          "minutes": 2.64,
+          "threshold_slices_auc": 0.932
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.2364,
+          "minutes": 2.46,
+          "threshold_slices_auc": 0.9658
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.1753,
+          "minutes": 2.39,
+          "threshold_slices_auc": 0.9707
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.1378,
+          "minutes": 2.5,
+          "threshold_slices_auc": 0.9768
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.1277,
+          "minutes": 2.68,
+          "threshold_slices_auc": 0.9778
+        }
+      ]
+    },
+    {
+      "fold": 4,
+      "training_slices": 3990,
+      "threshold_slices": 570,
+      "scored_slices": 1139,
+      "scored_slices_whose_scan_was_in_training": 0.9912,
+      "training_minutes": 15.1,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.5182,
+          "minutes": 2.64,
+          "threshold_slices_auc": 0.9265
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.2624,
+          "minutes": 2.79,
+          "threshold_slices_auc": 0.9685
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.1791,
+          "minutes": 3.1,
+          "threshold_slices_auc": 0.9843
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.1478,
+          "minutes": 2.87,
+          "threshold_slices_auc": 0.9867
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.136,
+          "minutes": 2.67,
+          "threshold_slices_auc": 0.9867
+        }
+      ]
+    }
+  ]
+}
