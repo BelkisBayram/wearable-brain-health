@@ -24,3 +24,15 @@ def synthetic_eeg(duration=60.0, fs=250, alpha_rms=4.0, background_rms=8.0, seed
     alpha = _shaped_noise(
         n, fs, rng, lambda f: ((f >= 8.5) & (f <= 11.5)).astype(float))
     return np.arange(n) / fs, background_rms * background + alpha_rms * alpha
+
+
+def add_mains(x, fs, amplitude=20.0, freq=50.0):
+    """Add power-line hum (50 Hz in Turkey/Europe) of the given amplitude in microvolts."""
+    t = np.arange(len(x)) / fs
+    return x + amplitude * np.sin(2 * np.pi * freq * t)
+
+
+def add_drift(x, fs, amplitude=60.0, freq=0.2):
+    """Add slow baseline drift (sweat, electrode movement) as a slow sine in microvolts."""
+    t = np.arange(len(x)) / fs
+    return x + amplitude * np.sin(2 * np.pi * freq * t)

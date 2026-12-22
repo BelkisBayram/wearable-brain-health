@@ -49,3 +49,66 @@ axes[2].legend()
 fig.suptitle("Synthetic EEG: more alpha shows as a peak near 10 Hz")
 fig.tight_layout()
 fig.savefig("figures/day1_bandpower.png", dpi=150)
+
+
+# ---------------------------------------------------------------- Day 2
+from eeg.filtering import clean, sliding_windows
+from eeg.synthetic import add_drift, add_mains
+
+print("\nDay 2, synthetic EEG with added 0.2 Hz drift (60 uV) and 50 Hz hum (20 uV), "
+      "20 x 60 s, mean:")
+rows = {"true (no artifacts)": [], "dirty": [], "cleaned": []}
+for s in range(20):
+    _, x = synthetic_eeg(fs=fs, alpha_rms=9.0, seed=s)
+    dirty = add_mains(add_drift(x, fs), fs)
+    for name, sig in zip(rows, (x, dirty, clean(dirty, fs))):
+        f, p = spectrum(sig, fs)
+        hum = p[(f >= 49) & (f <= 51)].sum() * (f[1] - f[0])
+        rows[name].append((band_powers(sig, fs)["delta"], relative_band_powers(sig, fs)["alpha"] * 100,
+                           np.std(sig[3 * fs:-3 * fs]), hum))
+for name, vals in rows.items():
+    d, a, r, h = np.mean(vals, axis=0)
+    print(f"  {name:20s} delta {d:7.1f} uV^2  rel. alpha {a:4.1f} %  RMS {r:5.1f} uV  "
+          f"power at 49-51 Hz {h:6.2f} uV^2")
+
+# 60 s recording: 30 s eyes open, then 30 s eyes closed (simulated), cut into 8 s windows
+wl, step = 8.0, 1.0
+x = np.concatenate([synthetic_eeg(duration=30, fs=fs, alpha_rms=3.0, seed=100)[1],
+                    synthetic_eeg(duration=30, fs=fs, alpha_rms=9.0, seed=101)[1]])
+dirty = add_mains(add_drift(x, fs), fs)
+starts, win_dirty = sliding_windows(dirty, fs, wl, step)
+_, win_clean = sliding_windows(clean(dirty, fs), fs, wl, step)
+_, win_true = sliding_windows(x, fs, wl, step)
+rel = {k: np.array([relative_band_powers(w, fs)["alpha"] * 100 for w in v])
+       for k, v in (("true", win_true), ("dirty", win_dirty), ("cleaned", win_clean))}
+centers = starts + wl / 2
+print(f"\n{len(starts)} windows of {wl:.0f} s every {step:.0f} s; simulated eyes open until 30 s")
+for k, v in rel.items():
+    open_level, closed_level = v[centers < 30 - wl / 2].mean(), v[centers > 30 + wl / 2].mean()
+    half = (open_level + closed_level) / 2
+    cross = centers[np.argmax(v > half)]
+    print(f"  {k:8s} rel. alpha open {open_level:4.1f} %, closed {closed_level:4.1f} %, "
+          f"crosses halfway at window centre {cross:.1f} s")
+
+fig, axes = plt.subplots(3, 1, figsize=(10, 8))
+t = np.arange(10 * fs) / fs
+axes[0].plot(t, dirty[20 * fs:30 * fs], lw=0.7)
+axes[0].set_title("Raw: slow drift and 50 Hz hum on top of EEG")
+axes[1].plot(t, clean(dirty, fs)[20 * fs:30 * fs], lw=0.7, label="cleaned")
+axes[1].plot(t, x[20 * fs:30 * fs], lw=0.7, alpha=0.6, label="true signal")
+axes[1].set_title("After notch + 0.5-40 Hz band-pass")
+axes[1].legend(loc="upper right")
+for ax in axes[:2]:
+    ax.set_xlabel("Time within a 10 s excerpt (s)")
+    ax.set_ylabel("uV")
+axes[2].plot(centers, rel["true"], label="true signal")
+axes[2].plot(centers, rel["dirty"], label="raw (drift + hum)")
+axes[2].plot(centers, rel["cleaned"], "--", label="cleaned")
+axes[2].axvline(30, color="gray", lw=0.8)
+axes[2].set_xlabel("Window centre (s); simulated eyes closed from 30 s")
+axes[2].set_ylabel("Relative alpha (%)")
+axes[2].legend()
+axes[2].set_title("Relative alpha in 8 s sliding windows")
+fig.suptitle("Synthetic data: why filtering comes before band power")
+fig.tight_layout()
+fig.savefig("figures/day2_filtering.png", dpi=150)
