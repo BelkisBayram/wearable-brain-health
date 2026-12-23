@@ -36,3 +36,36 @@ def add_drift(x, fs, amplitude=60.0, freq=0.2):
     """Add slow baseline drift (sweat, electrode movement) as a slow sine in microvolts."""
     t = np.arange(len(x)) / fs
     return x + amplitude * np.sin(2 * np.pi * freq * t)
+
+
+def add_blinks(x, fs, times, amplitude=120.0, width=0.3):
+    """Add eye blinks (a smooth positive bump, as seen on a forehead electrode).
+
+    times: blink centres in s. Each blink is a raised-cosine bump `width` s long and
+    `amplitude` microvolts high. The shape and size are my own simplification.
+    """
+    x = np.array(x, dtype=float)
+    half = int(round(width * fs / 2))
+    bump = amplitude * 0.5 * (1 + np.cos(np.pi * np.arange(-half, half + 1) / half))
+    for t in times:
+        c = int(round(t * fs))
+        lo, hi = max(c - half, 0), min(c + half + 1, x.size)
+        x[lo:hi] += bump[lo - (c - half):hi - (c - half)]
+    return x
+
+
+def add_muscle(x, fs, bursts, rms=10.0, seed=0):
+    """Add muscle (EMG) bursts: noise limited to 30-100 Hz with a smooth on/off envelope.
+
+    bursts: list of (start s, duration s). rms is the microvolt size at the burst's peak.
+    """
+    rng = np.random.default_rng(seed)
+    x = np.array(x, dtype=float)
+    for start, dur in bursts:
+        lo, hi = int(round(start * fs)), min(int(round((start + dur) * fs)), x.size)
+        n = hi - lo
+        if n < 2:
+            continue
+        noise = _shaped_noise(n, fs, rng, lambda f: ((f >= 30) & (f <= 100)).astype(float))
+        x[lo:hi] += rms * np.hanning(n) * noise
+    return x

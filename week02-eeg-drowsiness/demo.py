@@ -112,3 +112,79 @@ axes[2].set_title("Relative alpha in 8 s sliding windows")
 fig.suptitle("Synthetic data: why filtering comes before band power")
 fig.tight_layout()
 fig.savefig("figures/day2_filtering.png", dpi=150)
+
+
+# ---------------------------------------------------------------- Day 3
+from eeg.artifacts import artifact_mask, clean_window_flags, detect_blinks, detect_muscle
+from eeg.synthetic import add_blinks, add_muscle
+
+
+def make_recording(seed, blinks_per_min, muscle_rms):
+    """Eyes-closed synthetic EEG (60 s) + random blinks (120 uV) + two 2 s muscle bursts."""
+    rng = np.random.default_rng(1000 + seed)
+    _, x = synthetic_eeg(fs=fs, alpha_rms=9.0, seed=seed)
+    grid = np.arange(2, 58, 1.5)
+    blinks = np.sort(rng.choice(grid, blinks_per_min, replace=False)) + rng.uniform(-0.3, 0.3, blinks_per_min)
+    bursts = [(float(b), 2.0) for b in sorted(rng.choice([8, 20, 33, 47], 2, replace=False))]
+    return x, add_muscle(add_blinks(x, fs, blinks), fs, bursts, rms=muscle_rms, seed=seed), blinks, bursts
+
+
+def evaluate(blinks_per_min, muscle_rms, n=20):
+    tp = fp = fn = m_tp = m_fp = m_fn = 0
+    err_all, err_kept, kept = [], [], []
+    example = None
+    for s in range(n):
+        x, dirty, blinks, bursts = make_recording(s, blinks_per_min, muscle_rms)
+        found = detect_blinks(dirty, fs)
+        hit = sum(np.any(np.abs(found - b) < 0.15) for b in blinks)
+        tp += hit; fn += len(blinks) - hit; fp += len(found) - hit
+        starts_m, flags = detect_muscle(dirty, fs)
+        truth = np.array([any(min(a + 1, b0 + d) - max(a, b0) >= 0.5 for b0, d in bursts) for a in starts_m])
+        m_tp += (flags & truth).sum(); m_fp += (flags & ~truth).sum(); m_fn += (~flags & truth).sum()
+        mask = artifact_mask(dirty.size, fs, found, starts_m, flags)
+        w_start, w_dirty = sliding_windows(dirty, fs, 8.0, 1.0)
+        _, w_true = sliding_windows(x, fs, 8.0, 1.0)
+        ok = clean_window_flags(w_start, 8.0, fs, mask)
+        err = np.abs([relative_band_powers(a, fs)["alpha"] * 100 - relative_band_powers(b, fs)["alpha"] * 100
+                      for a, b in zip(w_dirty, w_true)])
+        err_all.append(err); err_kept.append(err[ok]); kept.append(ok.mean())
+        if example is None:
+            example = (dirty, blinks, bursts, found, starts_m, flags, mask)
+    return dict(tp=tp, fn=fn, fp=fp, m_tp=m_tp, m_fn=m_fn, m_fp=m_fp, all=np.concatenate(err_all),
+                kept_err=np.concatenate(err_kept), kept=np.mean(kept), example=example)
+
+
+print("\nDay 3, synthetic eyes-closed EEG, 20 x 60 s, 120 uV blinks, two 2 s muscle bursts:")
+print("  Blink and muscle detection (blinks per minute varied; muscle burst 15 uV RMS)")
+for rate in (3, 6, 15):
+    r = evaluate(rate, 15.0)
+    print(f"  {rate:2d} blinks/min: blinks {r['tp']} found of {r['tp'] + r['fn']}, {r['fp']} false alarms; "
+          f"muscle windows {r['m_tp']} found of {r['m_tp'] + r['m_fn']}, {r['m_fp']} false alarms")
+    print(f"      relative alpha error per 8 s window (percentage points): all windows "
+          f"{r['all'].mean():.2f} (worst {r['all'].max():.1f}); clean windows only "
+          f"{r['kept_err'].mean():.2f} (worst {r['kept_err'].max():.2f}); {100 * r['kept']:.0f} % of windows kept")
+print("  Weaker muscle bursts (6 blinks/min): muscle 1 s windows found")
+for rms in (2.0, 4.0, 8.0, 15.0):
+    r = evaluate(6, rms)
+    print(f"  burst {rms:4.1f} uV RMS: {r['m_tp']} found of {r['m_tp'] + r['m_fn']}, {r['m_fp']} false alarms")
+
+dirty, blinks, bursts, found, starts_m, flags, mask = evaluate(6, 15.0, n=1)["example"]
+t = np.arange(dirty.size) / fs
+fig, axes = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+axes[0].plot(t, dirty, lw=0.5)
+axes[0].plot(found, dirty[(found * fs).astype(int)], "rv", label="detected blink")
+for i, (a, d) in enumerate(bursts):
+    axes[0].axvspan(a, a + d, color="orange", alpha=0.25, label="true muscle burst" if i == 0 else None)
+for i, (a, f) in enumerate(zip(starts_m, flags)):
+    if f:
+        axes[0].axvspan(a, a + 1, ymin=0, ymax=0.08, color="purple", label="flagged window")
+h, l = axes[0].get_legend_handles_labels()
+axes[0].legend(dict(zip(l, h)).values(), dict(zip(l, h)).keys(), loc="upper right", fontsize=8)
+axes[0].set_ylabel("uV")
+axes[0].set_title("Synthetic EEG with blinks (6 per minute) and two muscle bursts")
+axes[1].fill_between(t, mask, step="mid", color="gray", alpha=0.5)
+axes[1].set_yticks([0, 1], ["kept", "rejected"])
+axes[1].set_xlabel("Time (s)")
+axes[1].set_title("Samples rejected (blink +/- 0.4 s, flagged muscle windows)")
+fig.tight_layout()
+fig.savefig("figures/day3_artifacts.png", dpi=150)
