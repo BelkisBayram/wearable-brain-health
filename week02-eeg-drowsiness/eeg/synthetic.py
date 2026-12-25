@@ -69,3 +69,28 @@ def add_muscle(x, fs, bursts, rms=10.0, seed=0):
         noise = _shaped_noise(n, fs, rng, lambda f: ((f >= 30) & (f <= 100)).astype(float))
         x[lo:hi] += rms * np.hanning(n) * noise
     return x
+
+
+def _envelope(knots, n, fs):
+    """Piecewise-linear level over time from [(time s, value), ...], one value per sample."""
+    times, values = zip(*knots)
+    return np.interp(np.arange(n) / fs, times, values)
+
+
+def synthetic_state_eeg(duration, fs, theta, alpha, beta, background_rms=8.0, seed=0):
+    """Synthetic EEG whose theta, alpha and beta rhythms change size over time.
+
+    theta, alpha, beta: lists of (time s, RMS in microvolts) points; the size moves in straight
+    lines between them. Each rhythm is noise limited to 4.5-7.5, 8.5-11.5 and 14-28 Hz, on top of
+    the same 1/f background as synthetic_eeg. These bands and sizes are my own simplification of
+    "alert" and "drowsy" EEG, not measured from people. Returns (time in s, EEG in microvolts).
+    """
+    rng = np.random.default_rng(seed)
+    n = int(round(duration * fs))
+    background = _shaped_noise(
+        n, fs, rng, lambda f: np.where(f >= 0.5, 1.0 / np.sqrt(np.maximum(f, 0.5)), 0.0))
+    x = background_rms * background
+    for knots, (lo, hi) in ((theta, (4.5, 7.5)), (alpha, (8.5, 11.5)), (beta, (14.0, 28.0))):
+        rhythm = _shaped_noise(n, fs, rng, lambda f, lo=lo, hi=hi: ((f >= lo) & (f <= hi)).astype(float))
+        x = x + _envelope(knots, n, fs) * rhythm
+    return np.arange(n) / fs, x

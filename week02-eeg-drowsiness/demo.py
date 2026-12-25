@@ -188,3 +188,131 @@ axes[1].set_xlabel("Time (s)")
 axes[1].set_title("Samples rejected (blink +/- 0.4 s, flagged muscle windows)")
 fig.tight_layout()
 fig.savefig("figures/day3_artifacts.png", dpi=150)
+
+
+# ---------------------------------------------------------------- Day 4
+from scipy.stats import spearmanr
+
+from eeg.features import FEATURES, feature_series, smooth
+
+DURATION, SMOOTH_N = 600, 30
+# My own picture of "alert -> drowsy": theta grows, alpha shrinks, beta shrinks (uV RMS).
+# Alert until 240 s, drifting over 120 s, drowsy from 360 s.
+def drowsy_recording(seed, alpha_alert=3.0):
+    return synthetic_state_eeg(
+        DURATION, fs, theta=[(0, 2.0), (240, 2.0), (360, 7.0), (DURATION, 7.0)],
+        alpha=[(0, alpha_alert), (240, alpha_alert), (360, 0.67 * alpha_alert), (DURATION, 0.67 * alpha_alert)],
+        beta=[(0, 5.0), (240, 5.0), (360, 2.5), (DURATION, 2.5)], seed=seed)
+
+from eeg.synthetic import synthetic_state_eeg
+
+def truth_level(centers):
+    """0 = alert, 1 = drowsy, straight line in between (the simulation's own definition)."""
+    return np.clip((centers - 240) / 120, 0, 1)
+
+print("\nDay 4, synthetic alert -> drowsy recordings, 600 s, 8 s windows every 1 s")
+corr_raw = {name: [] for name in FEATURES}
+corr_smooth = {name: [] for name in FEATURES}
+noise_raw, noise_smooth, lag_raw, lag_smooth = [], [], [], []
+col = FEATURES.index("theta_alpha")
+for s in range(20):
+    _, x = drowsy_recording(s)
+    centers, table = feature_series(x, fs)
+    sm = smooth(table, SMOOTH_N)
+    level = truth_level(centers)
+    for i, name in enumerate(FEATURES):
+        corr_raw[name].append(spearmanr(table[:, i], level)[0])
+        corr_smooth[name].append(spearmanr(sm[:, i], level)[0])
+    alert = centers < 200
+    noise_raw.append(table[alert, col].std()); noise_smooth.append(sm[alert & (centers > 40), col].std())
+    lo, hi = table[alert, col].mean(), table[centers > 400, col].mean()
+    for series, store in ((table[:, col], lag_raw), (sm[:, col], lag_smooth)):
+        store.append(centers[np.argmax(series > (lo + hi) / 2)])
+print("  Spearman correlation with the simulated drowsiness level (mean of 20 recordings)")
+print(f"  {'feature':12s} {'raw':>7s} {'smoothed (30 s)':>16s}")
+for name in FEATURES:
+    print(f"  {name:12s} {np.mean(corr_raw[name]):7.2f} {np.mean(corr_smooth[name]):16.2f}")
+print(f"  theta/alpha in the alert part: spread (std) {np.mean(noise_raw):.3f} raw, "
+      f"{np.mean(noise_smooth):.3f} smoothed")
+print(f"  theta/alpha first passes halfway between alert and drowsy level at "
+      f"{np.mean(lag_raw):.0f} s raw, {np.mean(lag_smooth):.0f} s smoothed "
+      f"(the true halfway point is 300 s)")
+
+# Gain: same recording, amplitude halved
+_, x = drowsy_recording(0)
+c, t1 = feature_series(x, fs); _, t2 = feature_series(0.3 * x, fs)
+print("  amplitude x0.3, largest change in any feature over all windows:",
+      f"{np.nanmax(np.abs(t1 - t2)):.1e}")
+
+# People differ: same drowsiness change, different alpha size
+print("\n  10 simulated people, alert alpha 1.5 to 6 uV RMS (all else equal), theta/alpha:")
+alphas = np.linspace(1.5, 6.0, 10)
+alert_level, drowsy_level, alert_norm, drowsy_norm = [], [], [], []
+for i, a in enumerate(alphas):
+    _, x = drowsy_recording(200 + i, alpha_alert=a)
+    centers, table = feature_series(x, fs)
+    ta = smooth(table, SMOOTH_N)[:, col]
+    base = np.median(table[centers < 120, col])
+    alert_level.append(ta[(centers > 60) & (centers < 230)].mean()); drowsy_level.append(ta[centers > 420].mean())
+    alert_norm.append(alert_level[-1] / base); drowsy_norm.append(drowsy_level[-1] / base)
+print(f"  alert level  {min(alert_level):.2f} to {max(alert_level):.2f}; "
+      f"drowsy level {min(drowsy_level):.2f} to {max(drowsy_level):.2f}")
+print(f"  divided by each person's own first 2 minutes: alert {min(alert_norm):.2f} to {max(alert_norm):.2f}; "
+      f"drowsy {min(drowsy_norm):.2f} to {max(drowsy_norm):.2f}")
+print(f"  a single threshold on raw theta/alpha: alert max {max(alert_level):.2f} "
+      f"{'>' if max(alert_level) > min(drowsy_level) else '<'} drowsy min {min(drowsy_level):.2f}")
+
+# Whole chain with blinks (3 per minute, 120 uV): clean, find blinks, skip windows, smooth
+from eeg.artifacts import artifact_mask, clean_window_flags, detect_blinks, detect_muscle
+from eeg.filtering import clean
+from eeg.synthetic import add_blinks
+
+err_dirty, err_pipe, err_floor, kept, found_total, true_total = [], [], [], [], 0, 0
+for s in range(10):
+    rng = np.random.default_rng(500 + s)
+    _, x = drowsy_recording(300 + s)
+    blinks = np.sort(rng.choice(np.arange(5, DURATION - 5, 10.0), 30, replace=False)) + rng.uniform(-3, 3, 30)
+    dirty = add_blinks(x, fs, blinks)
+    centers, truth_t = feature_series(x, fs)
+    ref = smooth(truth_t, SMOOTH_N)[:, col]
+    _, dirty_t = feature_series(dirty, fs)
+    found = detect_blinks(dirty, fs)
+    found_total += sum(np.any(np.abs(found - b) < 0.15) for b in blinks); true_total += len(blinks)
+    mask = artifact_mask(dirty.size, fs, found)
+    ok = clean_window_flags(centers - 4.0, 8.0, fs, mask)
+    _, pipe_t = feature_series(clean(dirty, fs), fs, keep=ok)
+    out_dirty, out_pipe = smooth(dirty_t, SMOOTH_N)[:, col], smooth(pipe_t, SMOOTH_N)[:, col]
+    valid = ~np.isnan(out_pipe)
+    err_dirty.append(np.abs(out_dirty - ref)[valid].mean()); err_pipe.append(np.abs(out_pipe - ref)[valid].mean())
+    kept.append(ok.mean())
+    # noise floor: no blinks at all, but the same filtering and the same skipped windows
+    _, floor_t = feature_series(clean(x, fs), fs, keep=ok)
+    err_floor.append(np.abs(smooth(floor_t, SMOOTH_N)[:, col] - ref)[valid].mean())
+print(f"\n  With 3 blinks/min (30 per recording, 10 recordings): blinks found {found_total} of {true_total}; "
+      f"windows kept {100 * np.mean(kept):.0f} %")
+print(f"  mean |smoothed theta/alpha - same without blinks|: raw dirty {np.mean(err_dirty):.3f}, "
+      f"after the pipeline {np.mean(err_pipe):.3f}; "
+      f"no blinks at all but same filter and skipped windows {np.mean(err_floor):.3f}")
+
+# Figure: one recording, features over time
+_, x = drowsy_recording(0)
+centers, table = feature_series(x, fs)
+sm = smooth(table, SMOOTH_N)
+fig, axes = plt.subplots(3, 1, figsize=(10, 8), sharex=True)
+for name in ("rel_theta", "rel_alpha", "rel_beta"):
+    axes[0].plot(centers, 100 * table[:, FEATURES.index(name)], label=name[4:])
+axes[0].set_ylabel("Relative power (%)")
+axes[0].legend(ncol=3, loc="center left")
+axes[0].set_title("Band shares in 8 s windows (synthetic recording, one per second)")
+axes[1].plot(centers, table[:, col], lw=0.6, alpha=0.6, label="raw")
+axes[1].plot(centers, sm[:, col], lw=2, label="smoothed (last 30 windows)")
+axes[1].set_ylabel("theta / alpha"); axes[1].legend(loc="upper left")
+axes[2].plot(centers, table[:, FEATURES.index("slow_fast")], lw=0.6, alpha=0.6, label="raw")
+axes[2].plot(centers, sm[:, FEATURES.index("slow_fast")], lw=2, label="smoothed")
+axes[2].set_ylabel("(theta + alpha) / beta"); axes[2].legend(loc="upper left")
+for ax in axes:
+    ax.axvspan(240, 360, color="gray", alpha=0.15)
+axes[2].set_xlabel("Window centre (s); grey = simulated alert-to-drowsy change")
+fig.suptitle("Synthetic EEG: features that follow simulated drowsiness")
+fig.tight_layout()
+fig.savefig("figures/day4_features.png", dpi=150)

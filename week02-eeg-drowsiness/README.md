@@ -8,7 +8,7 @@ and cannot say about drowsiness.
 - [x] Day 1: synthetic EEG and frequency band power
 - [x] Day 2: filtering (band-pass, 50 Hz mains) and sliding windows
 - [x] Day 3: blink and muscle artifact detection
-- [ ] Day 4: features over time (relative power, theta/alpha and related ratios)
+- [x] Day 4: features over time (relative power, theta/alpha and related ratios)
 - [ ] Day 5: check on a public recording (if one can be downloaded)
 - [ ] Day 6: eyes-closed or drowsiness classifier, tested on unseen people
 - [ ] Day 7: embedded-friendly C version and report
@@ -168,3 +168,68 @@ blinks differ in size and shape, can be negative on other electrodes, and eye mo
 electrode pops look different again. The thresholds (k = 6, 0.4 s margin) were not tuned on real
 recordings. One false blink alarm in 120 shows the threshold is not free of mistakes. All numbers
 come from simulated data.
+
+## Day 4
+Now we turn each sliding window into a few numbers (**features**) that could tell alert from
+drowsy. `eeg/features.py` computes, for every 8 s window moved 1 s at a time:
+
+- **relative power** of delta, theta, alpha and beta (their shares of the total, Day 1);
+- **theta / alpha** and **(theta + alpha) / beta**: ratios often used in drowsiness work, because
+  slow rhythms tend to grow and fast ones to shrink when someone gets sleepy.
+- **smoothing:** a single window is noisy, so `smooth` averages the last 30 windows. It uses only
+  the present and past, so a live device can do it too (Day 2 showed why that matters). It skips
+  NaN, so windows rejected on Day 3 (`feature_series(..., keep=...)`) simply leave a gap.
+
+Ratios of band powers do not change when the whole signal is scaled, so a different electrode
+gain does not matter; the tests check this directly.
+
+![Features over time](figures/day4_features.png)
+
+Results from `python demo.py` (**synthetic data**). `synthetic_state_eeg` makes 600 s recordings:
+alert until 240 s (theta 2, alpha 3, beta 5 µV RMS), a straight-line change until 360 s, then
+drowsy (theta 7, alpha 2, beta 2.5). These sizes and the "drowsy" pattern are **my own
+assumption**, not measured from people. The simulation's own "drowsiness level" (0 to 1) is the
+reference.
+
+Spearman correlation of each feature with that level (mean of 20 recordings):
+
+| Feature | Raw | Smoothed (30 windows) |
+|---------|-----|-----------------------|
+| relative delta | -0.43 | -0.73 |
+| relative theta | 0.90 | 0.92 |
+| relative alpha | -0.81 | -0.88 |
+| relative beta | -0.90 | -0.91 |
+| theta / alpha | 0.89 | 0.92 |
+| (theta + alpha) / beta | 0.90 | 0.92 |
+
+Delta has no built-in change, so its correlation is only a side effect of the other shares
+changing (the shares must add to 100%); that is the catch of relative power noted on Day 1.
+
+- **Smoothing trades noise for delay.** In the alert part, the spread of theta / alpha falls from
+  0.265 to 0.099. But the smoothed curve crosses the halfway level at 337 s instead of 308 s
+  (true halfway: 300 s), so the live answer comes late.
+- **Scaling:** with the amplitude multiplied by 0.3, the biggest change in any feature was
+  5e-15 (rounding error).
+- **People differ.** 10 simulated people with alert alpha from 1.5 to 6 µV RMS (everything else
+  equal) have alert theta / alpha from 0.31 to 1.58. Dividing by each person's own first two
+  minutes brings it to 0.98 to 1.13. In this simulation a single fixed threshold still works
+  (alert at most 1.58, drowsy at least 2.88), only because I made the drowsy change large (theta
+  3.5 times bigger). With a smaller change, or real people, the ranges would overlap, which is why a
+  personal baseline is common in practice.
+- **With blinks (3 per minute, 30 per recording, 10 recordings):** 300 of 300 blinks found,
+  57% of windows kept. Mean error of smoothed theta / alpha against the blink-free version:
+  0.263 raw, 0.235 after the Day 2 and 3 steps. Filtering the same blink-free signal and skipping
+  the same windows gives 0.235 too, so the leftover is not blinks: it is the band-pass and using
+  fewer windows. The gain is small because blinks are rare enough here that they hurt only a
+  little in this ratio; they matter more for the single-window numbers on Day 3.
+
+Tests (58 in total, 20 new today): known sine mixtures give theta / alpha = 4 and
+(theta + alpha) / beta = 8 as the power math predicts; shares add to 1; scaling changes nothing;
+window count and centre times are right; rejected windows become NaN; smoothing is causal
+(changing the future leaves the past unchanged), skips NaN, and rejects bad arguments; the
+simulated theta really grows over time.
+
+**Limits:** the features follow the drowsiness because I built the simulation that way, so the
+correlations show the code works, not that EEG ratios detect drowsiness in people. Real
+recordings also have alpha that rises at the start of drowsiness, eyes-closed alpha, and big
+differences between people. Day 5 tries a real recording.
