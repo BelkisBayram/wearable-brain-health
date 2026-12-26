@@ -9,7 +9,7 @@ and cannot say about drowsiness.
 - [x] Day 2: filtering (band-pass, 50 Hz mains) and sliding windows
 - [x] Day 3: blink and muscle artifact detection
 - [x] Day 4: features over time (relative power, theta/alpha and related ratios)
-- [ ] Day 5: check on a public recording (if one can be downloaded)
+- [x] Day 5: check on a public recording (download blocked here, so a labelled synthetic stand-in)
 - [ ] Day 6: eyes-closed or drowsiness classifier, tested on unseen people
 - [ ] Day 7: embedded-friendly C version and report
 
@@ -233,3 +233,50 @@ simulated theta really grows over time.
 correlations show the code works, not that EEG ratios detect drowsiness in people. Real
 recordings also have alpha that rises at the start of drowsiness, eyes-closed alpha, and big
 differences between people. Day 5 tries a real recording.
+
+## Day 5
+Until now every number came from my own simulation. Day 5 prepares the check on a real, public
+recording and says honestly what could and could not be done.
+
+**Real data was not analysed.** The plan was PhysioNet's EEG Motor Movement/Imagery set (160 Hz,
+64 channels, run 1 = 1 minute eyes open, run 2 = 1 minute eyes closed, channel Oz at the back of
+the head, where alpha is strongest). The sandbox that built this project is not allowed to reach
+`physionet.org`, so nothing was downloaded and **no real result exists yet**. The code for the
+real path is written but has only been tested on files I created myself.
+
+What was built:
+- `eeg/edf.py`: a small reader and writer for **EDF**, the file format of most public EEG sets.
+  Inside, each channel is a list of 16-bit integers; a straight line (physical and digital
+  minimum and maximum from the header) turns them back into microvolts.
+- `check_public.py`: tries to download subjects 1 to 10, runs 1 and 2, picks channel Oz, applies
+  the Day 2 cleaning (with **60 Hz** mains, because the recordings are from the USA; this
+  project's default is 50 Hz) and prints relative alpha for eyes open and closed. If the download
+  fails, it runs the same steps on a synthetic stand-in. `python check_public.py` on a machine
+  with internet access runs the real check.
+- Day 3's artifact detectors are not used here: they assume 250 Hz, and at 160 Hz the 30 to 100 Hz
+  muscle band would pass the Nyquist limit of 80 Hz.
+
+Results from `python check_public.py` in the sandbox (**synthetic data**, not a public
+recording; 20 recordings of 60 s at 160 Hz, eyes-open alpha 3 and eyes-closed alpha 9 µV RMS as
+on Day 1, plus 60 Hz hum of 20 µV and 0.2 Hz drift of 60 µV; every signal was written to an EDF
+file and read back):
+
+| Condition | Relative alpha (%), mean (range) |
+|-----------|----------------------------------|
+| eyes open (simulated) | 25.9 (23.3 to 28.3) |
+| eyes closed (simulated) | 66.8 (64.6 to 68.9) |
+
+Eyes closed was higher in 20 of 20 pairs, and the largest rounding error from storing the signal
+as 16-bit integers was 0.0076 µV, far below the EEG itself. This shows the file reading, the
+60 Hz cleaning and the 160 Hz sampling rate work end to end; it says nothing about real people,
+because the difference is built into the simulation.
+
+Tests (64 in total, 6 new today): an EDF round trip keeps values within one step (0.0153 µV), a
+partial last second is dropped, values beyond the range and non-EDF files raise errors, files
+with different sampling rates are refused, the Oz channel is found among several, and the alpha
+value after the file round trip matches the value computed directly.
+
+**Limits:** the reader handles only plain 16-bit EDF with one sampling rate (no EDF+ time gaps).
+Real eyes-closed alpha differs a lot between people; some subjects may show a small or no
+increase, and that would be an honest result to report on Day 6 and 7. Day 6 will build the
+classifier on the data that is actually available.

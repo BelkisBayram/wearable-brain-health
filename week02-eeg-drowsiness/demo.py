@@ -316,3 +316,9 @@ axes[2].set_xlabel("Window centre (s); grey = simulated alert-to-drowsy change")
 fig.suptitle("Synthetic EEG: features that follow simulated drowsiness")
 fig.tight_layout()
 fig.savefig("figures/day4_features.png", dpi=150)
+
+
+# ---------------------------------------------------------------- Day 5
+print("\nDay 5")
+import check_public
+check_public.main()
