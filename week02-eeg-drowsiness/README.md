@@ -10,7 +10,7 @@ and cannot say about drowsiness.
 - [x] Day 3: blink and muscle artifact detection
 - [x] Day 4: features over time (relative power, theta/alpha and related ratios)
 - [x] Day 5: check on a public recording (download blocked here, so a labelled synthetic stand-in)
-- [ ] Day 6: eyes-closed or drowsiness classifier, tested on unseen people
+- [x] Day 6: alert vs drowsy classifier, tested on unseen people
 - [ ] Day 7: embedded-friendly C version and report
 
 ## Day 1
@@ -280,3 +280,60 @@ value after the file round trip matches the value computed directly.
 Real eyes-closed alpha differs a lot between people; some subjects may show a small or no
 increase, and that would be an honest result to report on Day 6 and 7. Day 6 will build the
 classifier on the data that is actually available.
+
+## Day 6
+A classifier turns the Day 4 features into a decision: alert (0) or drowsy (1) for each 8 s window.
+`eeg/classify.py` has a logistic regression written in numpy. The trained model is only 3 weights
+and a bias, so a microcontroller can run it (Day 7). Inputs are the logs of theta / alpha,
+(theta + alpha) / beta and relative beta.
+
+The main question is **how to test it**. Three ways, all on the same data:
+1. **Random windows (leaky):** shuffle all windows into 5 folds. Neighbouring windows overlap by
+   7 s and the same person is in training and test, so the model may just recognise the person.
+2. **Unseen person:** train on 19 people, test on the 20th, 20 times (leave-one-person-out). This
+   is what a device sold to new users faces.
+3. **Unseen person, versus own baseline:** as 2, but each person's features have the median of
+   their first 120 s (assumed alert, the "calibration") subtracted, so the model sees *change from
+   this person's normal*. Those 120 s are not scored.
+
+![Classifier](figures/day6_classifier.png)
+
+Results from `python demo_day6.py` (**synthetic data**: 20 simulated people, 360 s each, alert
+until 240 s and drowsy after, windows that straddle 240 s dropped). Each person gets random EEG
+sizes (theta 1.5 to 3, alpha 1.5 to 6, beta 3 to 6 µV RMS, background 6 to 10) and a random change
+when drowsy (theta x1.2 to 3.5, alpha x0.5 to 1.3, beta x0.4 to 0.9). **All ranges are my own
+assumptions, not measured from people.** Balanced accuracy = mean of the share of alert and of
+drowsy windows that are right, so 50 % is chance:
+
+| Test | Mean | Worst | Median | Best |
+|------|------|-------|--------|------|
+| random windows, raw features (leaky), 5 folds | 93.9 % | 92.0 % | 93.9 % | 95.2 % |
+| unseen person, raw features | 93.0 % | 52.2 % | 99.6 % | 100 % |
+| unseen person, versus own baseline | 96.1 % | 58.0 % | 99.2 % | 100 % |
+| same, theta / alpha only | 87.4 % | 50.1 % | 97.9 % | 100 % |
+
+What the numbers say, and what they do not:
+- **The leak was small here.** I expected the random split to look much better than the unseen-
+  person test; it did not (93.9 % against 93.0 %). Ratios of band powers already remove most
+  person-to-person size differences, so the model does not need to recognise people. I will not
+  claim a big leak that the data does not show. With real recordings it could be larger.
+- **The mean hides who fails.** With raw features the median person is at 99.6 % but the worst is
+  at 52 %, about chance. The baseline version lifts the mean to 96.1 %, mostly by helping the weak
+  people (worst 58 %), and three features beat theta / alpha alone (87.4 %).
+- **The failing person is the one who barely changes.** Person 0 got 58.0 %; in the simulation their
+  theta grew only x1.24. Correlation between a person's accuracy and their theta growth is 0.48
+  (20 people, so rough). No classifier can find a change that is too small compared with the noise.
+- The per-window decision is not smoothed, and the baseline assumes the person really was alert
+  during calibration. If they were already drowsy, the "change" is measured from the wrong zero.
+
+Tests (76 in total, 12 new today): logistic regression separates far-apart blobs and reaches
+the theoretical 80.7 % on two overlapping blobs (distance sqrt(3)), ignores feature scale, rejects
+bad input; balanced accuracy gives "always alert" only 50 %; the baseline step removes a
+constant offset exactly; window labels, dropped straddling windows and the baseline mask are
+right; both test schemes run and score well on easy data; baseline windows are never scored.
+
+**Limits:** everything is simulated with the same tool that generated the features, with one clean
+alert-to-drowsy switch. Real drowsiness is gradual, comes with blinks, slow eye movements and
+alpha that can rise first, and labels from real people are noisy. 20 people and one random seed
+are few, so differences of one or two points are not meaningful. Day 7 puts the 3-weight model
+into C and writes the week report.
