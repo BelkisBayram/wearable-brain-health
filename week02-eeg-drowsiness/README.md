@@ -11,7 +11,7 @@ and cannot say about drowsiness.
 - [x] Day 4: features over time (relative power, theta/alpha and related ratios)
 - [x] Day 5: check on a public recording (download blocked here, so a labelled synthetic stand-in)
 - [x] Day 6: alert vs drowsy classifier, tested on unseen people
-- [ ] Day 7: embedded-friendly C version and report
+- [x] Day 7: embedded-friendly C version and report
 
 ## Day 1
 `eeg/synthetic.py` builds a fake EEG and `eeg/bandpower.py` measures how much power it has in the
@@ -337,3 +337,91 @@ alert-to-drowsy switch. Real drowsiness is gradual, comes with blinks, slow eye 
 alpha that can rise first, and labels from real people are noisy. 20 people and one random seed
 are few, so differences of one or two points are not meaningful. Day 7 puts the 3-weight model
 into C and writes the week report.
+
+## Day 7
+The whole chain now runs on a microcontroller-style C program: `embedded/eeg_stream.c`. It takes one
+sample at a time, uses no `malloc`, one 424-byte state struct and single-precision floats.
+
+**The chain, and why it differs from the Python version.** Python used Welch's method, which needs
+an FFT over a whole 4 s segment. A small chip would rather use filters that update on every sample:
+a 0.5 Hz high-pass, then one band filter per rhythm (delta, theta, alpha, beta), each made of
+second-order Butterworth sections. The squared output is summed for 1 s, and the last 8 s give one
+window. From the four band powers the C code computes the same three log-features as Day 6,
+subtracts the person's own average over the first 120 s (calibration), and evaluates the logistic
+regression (3 weights and a bias, `embedded/eeg_model.h`) to get a probability of "drowsy".
+
+Filters with gentle edges leak a little into the next band, so their numbers are **not** the Welch
+numbers. Because of that I did not reuse the Day 6 weights: the model is trained again, on features
+produced by the C code itself. Two other changes from Day 6, both so that 1 KB of memory is enough:
+the calibration uses the **mean** instead of the median, and an artifact rule replaces Day 3's
+detectors: if any sample is more than 70 uV from zero (after the high-pass) the second is marked bad
+and the 8 windows that contain it are skipped. Muscle bursts of 10 uV RMS are far below that, so
+they are **not** caught.
+
+![Embedded detector](figures/day7_embedded.png)
+
+Results from `python demo_day7.py` (**synthetic data**: the same 20 simulated people as Day 6,
+360 s each, alert until 240 s, plus 10 new ones with another random seed; all ranges are my own
+assumptions, see `eeg/people.py`). Balanced accuracy, 50 % = chance:
+
+| Check | Result |
+|-------|--------|
+| C band power against scipy (double precision), 5 people x 360 s | largest relative difference 1.2e-04 |
+| unseen person, C features, own baseline (20 people, leave-one-out) | mean 96.3 %, worst 53.5 %, median 99.2 %, best 100 % |
+| exported model run in C on 10 **new** simulated people | mean 97.2 %, worst 77.5 %, median 99.8 %, best 100 % |
+| C probability against numpy on the same features | largest difference 8.7e-07 |
+| blink-free recordings (20 x 120 s) | 0 of 2220 windows wrongly rejected |
+| windows containing a 120 uV blink (a blink every 20 s) | 900 of 900 rejected |
+| RAM for state / model | 424 bytes / 40 bytes |
+| code size, x86-64 on this PC (`-Os`), not a microcontroller | 1731 bytes |
+
+The leave-one-out mean (96.3 %) is close to Day 6 (96.1 %), so moving to cheap filters did not cost
+accuracy in this simulation. The worst person is again someone whose simulated change is small. The
+10 new people are a better test of the finished program than the 20 training people, but 10 is a
+small number, so a difference of a few points means nothing.
+
+**The blink threshold was set after looking at the data.** A 120 uV blink reaches about 92 uV after
+the 0.5 Hz high-pass, and the simulated EEG never goes above about 45 uV, so I chose 70. That is why
+the blink numbers are perfect. Real EEG has larger swings and blinks of other sizes; this threshold
+would need to be set on real recordings.
+
+Tests (94 in total, 18 new today) cover: C against the scipy reference; a sine in each band lands
+in the right band; one result per second from second 10; five sampling rates (100 to 1000 Hz); scaling
+the signal leaves the features unchanged; calibration then scoring in the right seconds; the C
+probability equals numpy's; a blink rejects exactly the windows that contain it; rejected windows
+stay out of the baseline; a flat signal gives no NaN; bad sampling rates are refused; the state is
+small; and the example program `example_main.c` (reads samples on stdin) gives the same output as the
+Python wrapper. I also ran the example once under the address and undefined-behaviour sanitizers;
+no problems were reported.
+
+```bash
+python demo_day7.py     # trains, rewrites embedded/eeg_model.h, prints the table, draws the figure
+cc -std=c99 -O2 -Iembedded embedded/example_main.c embedded/eeg_stream.c -lm -o eeg_demo
+```
+
+**Limits:** nothing here has run on a real chip: no ARM compiler, no timing, no power measurement,
+and the code size is from a PC. About 50 multiply-adds per sample at 250 Hz is small, but I did not
+measure it. The C code has not seen any real EEG. A 1-channel device has no way to remove blinks,
+only to skip them, and the model has never been tested on a person who is genuinely getting sleepy.
+
+## Week 02 report
+**Question:** can one EEG channel, as in a wearable headband, tell an alert from a drowsy person, and
+can the answer be computed on a small chip?
+
+**What was built:** synthetic EEG with known rhythms (Day 1), filters for drift and 50 Hz hum
+(Day 2), blink and muscle detection (Day 3), band-power features over time (Day 4), an EDF reader for
+public recordings (Day 5), a classifier tested on unseen people (Day 6) and a C version that needs
+424 bytes of RAM (Day 7).
+
+**What the numbers say (all synthetic):** on simulated people the pipeline separates alert from
+drowsy windows with about 96 to 97 % balanced accuracy on people it has not seen, with a few people
+near chance because their simulated change is tiny. The honest result is the pattern, not the
+percentage: the percentage comes from my own assumptions.
+
+**What was not shown:** no real EEG was analysed (download blocked on Day 5), so we do not know how
+big alpha, theta and beta changes are in real drowsy people, how gradual they are, or how well a
+fixed blink threshold works. The first thing to do with internet access is `python check_public.py`.
+
+**What to remember:** relative power and ratios survive a change of electrode gain; a person's own
+baseline helps the weak cases; testing on unseen people is the only test that matches the real use;
+rejecting artifacts costs data; and a mean accuracy hides the people the model fails on.
