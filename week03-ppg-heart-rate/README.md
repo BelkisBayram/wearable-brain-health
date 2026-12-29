@@ -8,7 +8,7 @@ being arm movement.
 
 ## Plan
 - [x] Day 1: synthetic PPG, pulse peak detection, heart rate
-- [ ] Day 2: heart rate from the spectrum, and why it handles noise better than counting peaks
+- [x] Day 2: heart rate from the spectrum, and why it handles noise better than counting peaks
 - [ ] Day 3: motion artifacts from a simulated accelerometer, and how much they hurt
 - [ ] Day 4: motion-compensated heart rate (using the accelerometer as a reference)
 - [ ] Day 5: check on a public recording (or a labelled synthetic stand-in if the download is blocked)
@@ -64,7 +64,7 @@ which for a true 70 bpm means values near 180 and 115 bpm, and the median lands 
 mean error jumps from 1.7 to 42 bpm between noise 0.2 and 0.4. Day 2 uses the
 spectrum, which looks at the repeating rhythm instead of single peaks.
 
-Tests (25 in total): the synthetic maximum is at the true beat; its height and dicrotic bump are as
+Tests (25 in total on Day 1): the synthetic maximum is at the true beat; its height and dicrotic bump are as
 designed; the number of beats matches the rate, also when the rate changes over time; every beat
 is found from 45 to 180 bpm; heart rate error is below 1 bpm; peaks are placed more precisely than
 one sample (at 32 Hz); a baseline movement 3 times larger than the pulse creates no peaks; scale and
@@ -75,6 +75,62 @@ once; a missed beat gives one half-rate value but leaves the median alone; bad a
 pip install -r requirements.txt
 python demo.py
 pytest
+```
+
+## Day 2
+`ppg/spectrum.py` estimates heart rate from the **spectrum** instead of counting peaks.
+
+- **Idea:** a heartbeat repeats, so the signal has a strong frequency at the heart rate (1.2 Hz = 72
+  bpm). The Fourier transform shows how much of each frequency is present; the strongest line in
+  the 40 to 200 bpm range is the heart rate. Noise spreads over all frequencies, while the pulse
+  stacks up in one place, so the line stays visible when single peaks are hidden.
+- **Windows:** 8 s windows every 2 s, so the estimate follows a changing heart rate. Each window has
+  its mean removed, a Hann window (smooth edges) and zero padding (finer frequency grid); the peak is
+  refined with a parabola.
+- **A trap I hit:** a pulse is not a sine, so there is also a line at **twice** the rate (the
+  2nd harmonic, left plot), and with noise it sometimes wins and the answer is 2x too big. Fix:
+  score each candidate rate f by the power at f **plus** the power at 2f. The true rate has both; its
+  harmonic has nothing at 4f.
+
+![Spectrum heart rate](figures/day2_spectrum.png)
+
+Results from `python demo_day2.py` (**synthetic data**: 20 recordings of 60 s at 64 Hz per row,
+8 s windows, pulse peak height 1; only windows inside 3 s to 57 s are scored; truth is the mean
+simulated beat interval in the window; each cell is mean |HR error| in bpm, with the share of windows
+off by more than 5 bpm in brackets):
+
+| True HR | Noise sd | Counting peaks | Plain spectrum peak | Spectrum + harmonic |
+|---|---|---|---|---|
+| 70 | 0.05 | 0.35 (0 %) | 0.39 (0 %) | 0.40 (0 %) |
+| 70 | 0.40 | 38.88 (86 %) | 10.87 (15 %) | 0.47 (0 %) |
+| 70 | 1.20 | 56.65 (100 %) | 31.17 (46 %) | 13.43 (22 %) |
+| 100 | 0.40 | 1.31 (2 %) | 12.87 (12 %) | 0.56 (0 %) |
+| 140 | 0.40 | 1.09 (0 %) | 0.78 (0 %) | 0.70 (0 %) |
+| 180 | 0.40 | 1.55 (2 %) | 0.83 (0 %) | 0.75 (0 %) |
+| 180 | 1.20 | 35.22 (98 %) | 23.00 (31 %) | 17.20 (23 %) |
+
+(The script prints all 15 combinations, 45 to 180 bpm at noise 0.05, 0.4 and 1.2.) HR 70 as noise
+grows: 0.05, 0.2, 0.4, 0.8, 1.2 give 0.40, 0.42, 0.47, 0.96, 13.43 bpm for spectrum + harmonic, against
+0.35, 6.60, 38.88, 54.87, 56.65 for counting peaks.
+
+**Honest reading.**
+- With clean signal all three are equal. The floor of about 0.4 bpm is higher than on Day 1 (0.1)
+  because the truth is now an 8 s average and the simulated beats vary by 3 %, not because the
+  methods got worse.
+- The plain spectrum is **not** always better: at 100 bpm and noise 0.4 it is much worse than counting
+  peaks (12.87 vs 1.31), because of the harmonic mistake. The harmonic rule fixes it.
+- At noise 1.2 (noise bigger than the pulse) everything fails; spectrum + harmonic still has about 20 % of windows
+  off by more than 5 bpm. The right plot shows it tracking a rise from 60 to 150 bpm with a small lag.
+- The harmonic rule was added after I saw the plain spectrum fail on these same synthetic signals,
+  so the numbers are partly tuned to this simulation. Real recordings will tell on Day 5.
+
+Tests (38 in total, 13 new): a pure sine is found within 0.3 bpm; clean PPG from 45 to 180 bpm
+within 1 bpm; offset and scale do not matter; the harmonic rule picks 80 where the plain peak picks a
+stronger 160; the spectrum has less than a tenth of the peak-counting error at noise 0.4; a rising
+rate is tracked within 5 bpm; window count and times; a flat signal gives nan; bad arguments raise errors.
+
+```bash
+python demo_day2.py
 ```
 
 **Limits:** everything is simulated with simple Gaussian shapes, one shape for all beats, and white
