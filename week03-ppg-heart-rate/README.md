@@ -9,7 +9,7 @@ being arm movement.
 ## Plan
 - [x] Day 1: synthetic PPG, pulse peak detection, heart rate
 - [x] Day 2: heart rate from the spectrum, and why it handles noise better than counting peaks
-- [ ] Day 3: motion artifacts from a simulated accelerometer, and how much they hurt
+- [x] Day 3: motion artifacts from a simulated accelerometer, and how much they hurt
 - [ ] Day 4: motion-compensated heart rate (using the accelerometer as a reference)
 - [ ] Day 5: check on a public recording (or a labelled synthetic stand-in if the download is blocked)
 - [ ] Day 6: pulse rate variability from PPG compared with ECG HRV (Week 01)
@@ -137,3 +137,66 @@ python demo_day2.py
 noise. Real PPG changes shape with skin, pressure, temperature and age, and real noise is not white.
 The biggest real problem, arm movement, is not simulated yet (Day 3). The 0.3 prominence factor and
 the 0.5 to 8 Hz band were chosen by me, not tuned on real recordings.
+
+## Day 3
+`ppg/motion.py` simulates arm movement: a 3-axis **accelerometer** and the **motion artifact** it
+leaves in the PPG. Then `demo_day3.py` measures how much that hurts the two estimators from Days 1 and 2.
+
+- **Motion model (my assumption):** a walker or runner has a step rate (1.5 to 2.5 steps per second here). The arm
+  swings once per two steps, so the accelerometer shows three lines: arm swing (half the step rate), the steps
+  themselves, and twice the step rate. The step rate drifts slowly, like a real one.
+- **How it gets into the PPG (my assumption):** the sensor moves against the skin, so the light signal gets
+  a fixed mix of the three axes added. Its size is given as **strength** = artifact rms / pulse rms, so 1 means
+  the motion is as large as the pulse.
+- **The key fact:** motion is also *periodic*, so it makes strong lines in the spectrum. The spectrum
+  method does not see "noise", it sees a second rhythm, and if that rhythm is stronger than the pulse it
+  picks the wrong one (middle plot: the tallest line is a motion line, not the 100 bpm heart rate).
+
+![Motion artifact](figures/day3_motion.png)
+
+Results from `python demo_day3.py` (**synthetic data**: 20 recordings of 60 s at 64 Hz for each of 3 step rates,
+1.5, 2.0 and 2.5 per second, so 60 recordings per row; white noise sd 0.05; 8 s windows scored between 3 s and 57 s; cell =
+mean |HR error| in bpm, share of windows off by more than 5 bpm in brackets). "On motion" is the share of
+windows whose true HR is at least 8 bpm away from every motion line and where the estimate is wrong *and* within 3 bpm of a
+motion line, i.e. the estimator followed the arm instead of the heart:
+
+| True HR | Motion strength | Counting peaks | Spectrum + harmonic | On motion |
+|---|---|---|---|---|
+| 70 | 0 | 0.35 (0 %) | 0.40 (0 %) | 0 % |
+| 70 | 0.5 | 8.74 (20 %) | 0.57 (0 %) | 0 % |
+| 70 | 1 | 14.10 (34 %) | 16.09 (79 %) | 100 % |
+| 100 | 0.5 | 0.62 (0 %) | 0.70 (0 %) | 0 % |
+| 100 | 1 | 5.89 (20 %) | 37.87 (98 %) | 100 % |
+| 100 | 2 | 26.69 (86 %) | 38.06 (98 %) | 100 % |
+| 140 | 0.5 | 0.61 (0 %) | 1.81 (2 %) | 0 % |
+| 140 | 1 | 11.58 (42 %) | 74.58 (99 %) | 100 % |
+| 140 | 4 | 62.44 (97 %) | 74.60 (99 %) | 100 % |
+
+(The script prints all 18 combinations: strengths 0, 0.25, 0.5, 1, 2, 4 at 70, 100 and 140 bpm.)
+
+**Honest reading.**
+- Up to strength 0.5 the spectrum is fine (0.57 to 1.81 bpm). Counting peaks is fine at 100 and 140 bpm but
+  already suffers at 70 bpm (2.79 bpm at strength 0.25, 8.74 at 0.5). At strength 1 the spectrum falls off a cliff:
+  from under 2 bpm to tens of bpm within one step of the sweep.
+- Under strong motion the spectrum is **not** more robust than counting peaks. At strength 1 it is much worse at
+  100 and 140 bpm (37.9 vs 5.9 and 74.6 vs 11.6) and about the same at 70 bpm (16.1 vs 14.1); it wins only
+  below that, at 70 bpm. Day 2's advantage was against *white* noise; motion is not white.
+- Once it fails, it fails onto a motion line: from strength 1 upward, every counted window ended up wrong and on a
+  motion line. Without a second sensor this cannot be told apart from a real heart rate. That is why
+  the accelerometer is needed (Day 4).
+- The "100 %" is partly a property of this simulation: with only 3 clean motion lines and strong artifacts, it is easy for one of them to be the tallest line. The windows near a motion line are left out of that column (in the table the counts are 827 of 1380 windows at HR 70, 1192 at HR 100 and 1134 at HR 140) because there a right answer cannot be told from a wrong one.
+- Strengths of 1 or more are my choice of scale; I have no measurement of how large real wrist motion
+  artifacts are relative to the pulse, and real coupling is not a fixed linear mix.
+
+Tests (50 in total, 12 new): accelerometer shape and unit scale; arm swing is half the step rate and is
+the dominant line; same seed gives the same signal; drift moves the lines; strength 0 changes nothing;
+artifact rms equals the requested share of the PPG (3 strengths); the artifact is exactly a linear mix of
+the axes; weak motion changes the spectrum estimate by under 2 bpm; strong motion moves it onto a motion
+line; bad arguments raise errors.
+
+```bash
+python demo_day3.py
+```
+
+**Limits:** one fixed linear coupling, three clean motion lines, a single walker/runner pattern and white noise
+on top. Real artifacts also come from changing contact pressure and ambient light, and are not a fixed mix of acceleration.
