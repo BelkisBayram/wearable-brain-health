@@ -10,7 +10,7 @@ being arm movement.
 - [x] Day 1: synthetic PPG, pulse peak detection, heart rate
 - [x] Day 2: heart rate from the spectrum, and why it handles noise better than counting peaks
 - [x] Day 3: motion artifacts from a simulated accelerometer, and how much they hurt
-- [ ] Day 4: motion-compensated heart rate (using the accelerometer as a reference)
+- [x] Day 4: motion-compensated heart rate (using the accelerometer as a reference)
 - [ ] Day 5: check on a public recording (or a labelled synthetic stand-in if the download is blocked)
 - [ ] Day 6: pulse rate variability from PPG compared with ECG HRV (Week 01)
 - [ ] Day 7: embedded-friendly C version and report
@@ -200,3 +200,74 @@ python demo_day3.py
 
 **Limits:** one fixed linear coupling, three clean motion lines, a single walker/runner pattern and white noise
 on top. Real artifacts also come from changing contact pressure and ambient light, and are not a fixed mix of acceleration.
+
+## Day 4
+`ppg/compensate.py` uses the accelerometer as a **reference** to cancel motion before the Day 2 spectrum step.
+
+- **Idea:** the accelerometer feels the arm move but not the pulse. Whatever part of the PPG can be
+  predicted from the three accelerometer axes is motion; what is left is (mostly) pulse. Per 8 s window
+  I fit `PPG ~ a1*x + a2*y + a3*z + constant` by least squares, subtract the motion part, and run the
+  spectrum + harmonic estimator on the residual.
+- **Lags:** the real sensor may react to movement a little late. "comp. + lags" also uses the axes
+  delayed by 0, 3, 6 and 9 samples (0 to 0.14 s) as extra regressors.
+- **Why the linear columns do not change with strength:** in the Day 3 simulation the artifact is
+  *exactly* a linear mix of the axes, so least squares removes it perfectly at any size, and what
+  remains is the same for every strength. That column shows the best case of this method, not what
+  a real watch would get.
+- **Harder coupling (also my invention):** each axis is delayed by 0.1 s (6 samples) and squashed with
+  tanh (saturation) before it enters the PPG, so a plain linear fit can no longer match it.
+
+![Motion compensation](figures/day4_compensated.png)
+
+Results from `python demo_day4.py` (**synthetic data**: 20 recordings of 60 s at 64 Hz for each of
+3 step rates, 1.5, 2.0 and 2.5 per second, so 1380 scored windows per row; noise sd 0.05; 8 s windows;
+cell = mean |HR error| in bpm, share of windows off by more than 5 bpm in brackets):
+
+| Coupling | True HR | Strength | Counting peaks | Spectrum | Compensated | Comp. + lags |
+|---|---|---|---|---|---|---|
+| linear | 70 | 1 | 14.10 (34 %) | 16.09 (79 %) | 1.48 (2 %) | 1.91 (4 %) |
+| linear | 100 | 1 | 5.89 (20 %) | 37.87 (98 %) | 0.56 (0 %) | 1.01 (1 %) |
+| linear | 100 | 4 | 31.98 (93 %) | 38.60 (99 %) | 0.56 (0 %) | 1.01 (1 %) |
+| linear | 140 | 2 | 53.44 (93 %) | 74.71 (99 %) | 0.65 (0 %) | 0.72 (0 %) |
+| harder | 100 | 1 | 4.90 (18 %) | 38.62 (98 %) | 5.90 (17 %) | 1.05 (1 %) |
+| harder | 100 | 2 | 26.46 (85 %) | 38.90 (98 %) | 21.73 (61 %) | 1.24 (1 %) |
+| harder | 100 | 4 | 31.51 (94 %) | 39.46 (99 %) | 30.84 (96 %) | 8.74 (19 %) |
+| harder | 140 | 4 | 58.90 (96 %) | 77.30 (100 %) | 44.35 (95 %) | 5.62 (18 %) |
+
+(The script prints all 24 combinations: HR 70, 100, 140 at strengths 0.5, 1, 2, 4 for both couplings.)
+
+**The worst case: the heart rate sits on a motion line.** Step rate 2.0 per second, linear coupling,
+strength 1, 460 windows per row (the step rate drifts about 5 %, so a window only partly sits on the line):
+
+| True HR | Counting peaks | Spectrum | Compensated | Comp. + lags |
+|---|---|---|---|---|
+| 60 (= arm swing line) | 20.80 (37 %) | 3.51 (8 %) | 8.38 (15 %) | 16.82 (34 %) |
+| 120 (= step line) | 10.33 (23 %) | 54.28 (94 %) | 1.05 (1 %) | 8.28 (14 %) |
+| 90 (control, off the lines) | 8.00 (27 %) | 30.30 (100 %) | 0.46 (0 %) | 0.47 (0 %) |
+
+**Honest reading.**
+- In the easy case the accelerometer fixes what Day 3 broke: from 38 to 0.56 bpm at HR 100 and
+  from 75 to 0.65 bpm at HR 140. Without it, no estimator got below 5 bpm at strength 1 or more.
+- It is not free. With weak motion (strength 0.5) at 70 bpm compensation is *worse* than the plain
+  spectrum (1.48 vs 0.57 bpm): the fit also removes a little pulse by chance, and more regressors
+  remove more.
+- When the heart rate is close to a motion frequency, the fit cannot tell pulse from motion and eats the pulse:
+  at HR 60 (on the arm-swing line) it is worse than the plain spectrum (8.4 vs 3.5 bpm), and
+  adding lags makes it worse still (16.8). The plain spectrum does well there only because
+  it stays on the 60 bpm line, which here happens to be the heart rate too; the same method fails at 120.
+- With a harder coupling, the plain linear fit breaks as motion grows (21.7 bpm at strength 2). Adding lags
+  repairs it (1.24 bpm), but I picked the lag set (0 to 0.14 s) knowing the true delay was 0.1 s, so
+  this is partly tuned to my simulation. At strength 4, even with lags, about 1 window in 5 is wrong.
+- Strengths of 1 or more are my choice of scale, as on Day 3. Real recordings (Day 5) may behave quite differently.
+
+Tests (56 in total, 6 new): a linear artifact is removed to within 15 % of the pulse's own size; with no motion
+almost nothing is removed; the output has zero mean; where the plain spectrum is off by more than 20 bpm
+the compensated median error is below 2 bpm; a delayed artifact is removed better with lags; bad arguments raise errors.
+
+```bash
+python demo_day4.py   # takes about 30 s
+```
+
+**Limits:** the accelerometer here is noise-free and its three axes carry the same three lines as the artifact, which is
+the best case for a regression. Real accelerometers are noisy, and real artifacts also come from contact pressure
+and light leaking in, which no accelerometer sees.
