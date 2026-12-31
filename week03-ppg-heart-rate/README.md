@@ -247,7 +247,7 @@ strength 1, 460 windows per row (the step rate drifts about 5 %, so a window onl
 
 **Honest reading.**
 - In the easy case the accelerometer fixes what Day 3 broke: from 38 to 0.56 bpm at HR 100 and
-  from 75 to 0.65 bpm at HR 140. Without it, no estimator got below 5 bpm at strength 1 or more.
+  from 75 to 0.65 bpm at HR 140. Without it, neither Day 1 nor Day 2 method got below 5 bpm at strength 1 or more in the linear case.
 - It is not free. With weak motion (strength 0.5) at 70 bpm compensation is *worse* than the plain
   spectrum (1.48 vs 0.57 bpm): the fit also removes a little pulse by chance, and more regressors
   remove more.
