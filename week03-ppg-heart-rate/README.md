@@ -11,7 +11,7 @@ being arm movement.
 - [x] Day 2: heart rate from the spectrum, and why it handles noise better than counting peaks
 - [x] Day 3: motion artifacts from a simulated accelerometer, and how much they hurt
 - [x] Day 4: motion-compensated heart rate (using the accelerometer as a reference)
-- [ ] Day 5: check on a public recording (or a labelled synthetic stand-in if the download is blocked)
+- [x] Day 5: check on a public recording (or a labelled synthetic stand-in if the download is blocked)
 - [ ] Day 6: pulse rate variability from PPG compared with ECG HRV (Week 01)
 - [ ] Day 7: embedded-friendly C version and report
 
@@ -271,3 +271,53 @@ python demo_day4.py   # takes about 30 s
 **Limits:** the accelerometer here is noise-free and its three axes carry the same three lines as the artifact, which is
 the best case for a regression. Real accelerometers are noisy, and real artifacts also come from contact pressure
 and light leaking in, which no accelerometer sees.
+
+## Day 5
+First test on **real data**. `ppg/bidmc.py` reads the public **BIDMC PPG and Respiration dataset** from
+PhysioNet (Pimentel et al., IEEE TBME 2016): 8-minute recordings of hospital patients with a fingertip PPG
+(125 Hz) and the heart rate the bedside monitor computed from the **ECG** once per second. `check_public.py`
+downloads the first 10 recordings (about 30 MB, kept in `data_bidmc/`, not committed), cuts each into 8 s
+windows every 2 s and compares the Day 1 and Day 2 estimators with the ECG heart rate averaged over the same window.
+Windows where the monitor had a lost reading are skipped. The download worked this time, so nothing here is synthetic.
+
+- **Why this reference:** the ECG is the standard way to get heart rate, so PPG is judged against it, not against itself.
+- **A bug I hit:** the time column is rounded to 1 ms, so the median step between samples gave 100 Hz instead of 125 Hz
+  and every estimate was about 20 bpm off. The rate is now (samples - 1) / total time; a test covers it.
+- **What this dataset cannot tell:** there is **no accelerometer** and the patients are lying in bed, so it says nothing about
+  motion (Days 3 and 4). It only tests the clean-signal part.
+
+![Real PPG vs ECG](figures/day5_public.png)
+
+Results from `python check_public.py` (**real data**: BIDMC recordings 01 to 10, 2370 windows of 8 s, reference heart rate
+75 to 102 bpm; cell = mean |HR error| in bpm over windows with an estimate, share of windows off by more than 5 bpm or
+without an estimate in brackets):
+
+| Method | Mean error | Median error | Off by > 5 bpm |
+|---|---|---|---|
+| Counting peaks (Day 1) | 0.64 | 0.37 | 1.5 % |
+| Spectrum, no harmonic rule | 1.13 | 0.38 | 1.9 % |
+| Spectrum + harmonic rule (Day 2) | 1.98 | 0.39 | 3.8 % |
+
+(Peak counting gave no estimate in 0.4 % of windows because fewer than 3 peaks were found; the script prints each recording.)
+
+**Honest reading.**
+- On clean real PPG all three are good: the median error is about 0.4 bpm, which is the same size as on the synthetic data.
+- The Day 2 ranking **does not carry over**. The harmonic rule, which I added because it helped on my synthetic signals,
+  is the **worst** here. Of its 89 windows off by more than 5 bpm, 69 (78 %) are at about **half** the true rate (0.41 to 0.52 of it) -
+  the mirror image of the 2x mistake it was made to fix. In recording 10 it drops to about 40 bpm again and again.
+  My guess, not tested: the scoring counts power at f and 2f, and a real pulse has a weak 2nd harmonic, so half the rate
+  (whose 2nd harmonic is the real rate) can score higher. Exactly the risk I wrote on Day 2: the rule was tuned on the simulation.
+- Not fixed today: changing the rule after seeing these 10 recordings would tune it to them again. A fair fix needs separate recordings
+  for tuning and for testing.
+- Counting peaks works best here, but only because these signals are clean; on Day 1 it failed once noise grew.
+- Only 10 patients, one fingertip sensor, resting heart rates between 75 and 102 bpm: I cannot say anything about exercise, wrists or sleep.
+
+Tests (61 in total, 5 new): the sampling rate is right with times rounded to 1 ms; the PLETH and HR columns are picked;
+the reference is the window mean; a lost monitor reading or an empty window gives nan; a bad file layout raises an error.
+
+```bash
+python check_public.py   # downloads 10 recordings once, then takes about 3 s
+```
+
+**Limits:** ICU fingertip PPG is not wrist PPG; the reference is the monitor's own ECG heart rate, rounded to whole bpm and
+smoothed by the monitor, so the errors below about 0.5 bpm are not meaningful.
