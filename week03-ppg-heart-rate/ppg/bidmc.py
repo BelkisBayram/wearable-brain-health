@@ -41,3 +41,14 @@ def reference_hr(ref_times, ref_hr, t0, t1):
     if m.sum() < 0.5 * (t1 - t0) or np.any(~np.isfinite(v)) or np.any(v <= 0):
         return float("nan")
     return float(v.mean())
+
+
+def load_ecg_ppg(signals_path):
+    """Return (fs, pleth, ecg): the fingertip PPG and ECG lead II of one BIDMC recording, same clock."""
+    names, sig = _read(signals_path)
+    t = sig[:, 0]
+    if len(t) < 2:
+        raise ValueError("signal too short")
+    fs = (len(t) - 1) / float(t[-1] - t[0])
+    col = lambda p: [n.startswith(p) for n in names].index(True)
+    return fs, sig[:, col("PLETH")], sig[:, col("II")]

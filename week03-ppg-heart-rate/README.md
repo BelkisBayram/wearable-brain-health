@@ -12,7 +12,7 @@ being arm movement.
 - [x] Day 3: motion artifacts from a simulated accelerometer, and how much they hurt
 - [x] Day 4: motion-compensated heart rate (using the accelerometer as a reference)
 - [x] Day 5: check on a public recording (or a labelled synthetic stand-in if the download is blocked)
-- [ ] Day 6: pulse rate variability from PPG compared with ECG HRV (Week 01)
+- [x] Day 6: pulse rate variability from PPG compared with ECG HRV (Week 01)
 - [ ] Day 7: embedded-friendly C version and report
 
 ## Day 1
@@ -321,3 +321,82 @@ python check_public.py   # downloads 10 recordings once, then takes about 3 s
 
 **Limits:** ICU fingertip PPG is not wrist PPG; the reference is the monitor's own ECG heart rate, rounded to whole bpm and
 smoothed by the monitor, so the errors below about 0.5 bpm are not meaningful.
+
+## Day 6
+Heart rate variability (HRV, Week 01) is measured from the **ECG**. A wrist or finger sensor only has the
+**PPG**, so the same numbers computed from pulse peaks are called **pulse rate variability (PRV)**. Is PRV the
+same as HRV? `ppg/prv.py` and `check_prv.py` test this on the **real** BIDMC recordings from Day 5, which
+also contain an ECG (lead II) on the same clock as the PPG.
+
+- **Idea:** the R peak of the ECG is the electrical start of a beat; the pulse reaches the sensor later. If that delay were
+  always the same, the intervals would be identical. It is not: the delay changes a little each beat, and this adds
+  error to every interval. Errors from **two** neighbouring intervals add up in the beat-to-beat difference (RMSSD), so RMSSD suffers most.
+- **Pairing beats:** detect R peaks (same method as Week 01) and pulse peaks (Day 1). The delay between them is
+  **not known in advance**: on BIDMC it is about 0.6 s (0.60 to 0.80 s), much longer than a finger pulse should take.
+  I did not investigate why (probably the monitor's signal processing, my guess). `estimate_delay` reads it from the data (a histogram of
+  "time from R peak to each following pulse peak"), and `pair_beats` takes the pulse peak nearest to R + delay. A first version with a
+  fixed 0.05 to 0.6 s window matched almost nothing in 4 of 10 recordings; that is why the delay is now estimated.
+- **Same beats on both sides:** an interval is used only if both its R peaks and both its pulse peaks exist, it is
+  between 0.3 and 2 s, and the ECG interval is within 20 % of the median of its 10 neighbours (missed or extra R peaks, ectopic beats).
+  Only the ECG decides, so PPG mistakes are **not** hidden. Successive differences are taken only between neighbouring beats.
+- **Windows:** 60 s segments with at least 30 intervals: mean HR, SDNN (spread of the intervals) and RMSSD (beat-to-beat change).
+
+![PRV vs HRV](figures/day6_prv.png)
+![Beat by beat](figures/day6_beats.png)
+
+Results from `python check_prv.py` (**real data**: BIDMC recordings 01 to 10, 8 min each, resting ICU patients, fingertip PPG at
+125 Hz; 6524 matched intervals, 80 segments of 60 s):
+
+| Rec | R peaks | Intervals kept | Delay R to pulse (ms) | Delay sd (ms) | Mean abs. interval gap (ms) |
+|---|---|---|---|---|---|
+| 01 | 730 | 702 | 640 | 14.7 | 7.6 |
+| 02 | 728 | 718 | 660 | 20.1 | 18.1 |
+| 03 | 622 | 301 | 801 | 36.3 | 12.1 |
+| 04 | 738 | 668 | 738 | 18.1 | 5.5 |
+| 05 | 785 | 749 | 701 | 15.2 | 8.5 |
+| 06 | 654 | 652 | 599 | 10.0 | 3.9 |
+| 07 | 721 | 719 | 602 | 10.3 | 5.1 |
+| 08 | 798 | 793 | 601 | 10.1 | 3.9 |
+| 09 | 614 | 608 | 598 | 9.2 | 3.9 |
+| 10 | 657 | 614 | 661 | 17.3 | 8.2 |
+
+Beat level: PPG interval minus ECG interval has mean 0.12 ms, sd 14.5 ms, median absolute gap 4.4 ms; 1.4 % of intervals differ by more than 50 ms and
+0.3 % by more than 100 ms.
+
+Per 60 s segment, PPG compared with ECG (Pearson r, Spearman rho, bias = PPG minus ECG, median |error| as a share of the ECG value). The second block
+keeps only beat pairs where the two intervals differ by at most 50 ms: this uses the ECG to clean the PPG, so it is **not** usable on a watch; it shows what
+is left when detection mistakes are removed.
+
+| Measure (ECG median) | Beats used | r | rho | Bias | Median error |
+|---|---|---|---|---|---|
+| Mean HR (90 bpm) | all matched | 1.000 | 0.998 | -0.03 bpm | 0.0 % |
+| SDNN (7.6 ms) | all matched | 0.42 | 0.68 | +1.7 ms | 38 % |
+| RMSSD (7.2 ms) | all matched | 0.12 | 0.32 | +3.9 ms | 49 % |
+| Mean HR (90 bpm) | gap <= 50 ms | 1.000 | 0.999 | 0.00 bpm | 0.0 % |
+| SDNN (6.9 ms) | gap <= 50 ms | 0.84 | 0.82 | +2.5 ms | 28 % |
+| RMSSD (6.9 ms) | gap <= 50 ms | 0.64 | 0.58 | +4.2 ms | 35 % |
+
+**Honest reading.**
+- Mean heart rate from the PPG is essentially the ECG one. Its r of 1.000 is partly because the 10 patients span only 75 to 100 bpm; the error (bias -0.03 bpm, sd 0.18) is the meaningful number.
+- Variability is a different story. In these patients the true HRV is **small** (median RMSSD 7 ms), so a few ms of extra error is a large share of it. PPG
+  RMSSD is biased upward (+3.9 ms) and follows the ECG poorly (r = 0.12).
+- Two causes, visible in the table: (1) a few **detection mistakes** (segments where the PPG RMSSD is 40 to 57 ms against an ECG value of 7 ms
+  in recordings 02, 05 and 10; in recording 03 the ECG side is the odd one: 43 to 83 ms against 3 to 26 ms from the PPG, probably extra or missed
+  R peaks; I did not look at the raw ECG). Removing beat pairs that disagree by more than 50 ms lifts RMSSD r from 0.12 to 0.64 and SDNN from 0.42 to 0.84.
+  (2) the **physical** floor: even after that cleaning, RMSSD is still too high by 4.2 ms on average and only moderately correlated (0.64). The delay sd is
+  9 to 36 ms per recording (median 15 ms); a 10 ms jitter alone adds about sqrt(6) x 10 = 24 ms (in quadrature) to the RMSSD of a steady rhythm, more than the whole ECG RMSSD here. Part
+  of the measured delay variation is also timing noise of the detectors at 125 Hz (8 ms per sample), so I cannot say how much is physiology.
+- The cleaned numbers use the ECG as a judge, so they are an **upper bound**, not what a PPG-only device reaches.
+- Recording 03 keeps only 301 of 622 intervals (the delay of 801 ms is longer than its beat interval, so the beat matching is less clear); I did not dig into it.
+- Only 10 resting patients with low variability, one sensor type. With healthy, more variable heart rates (RMSSD 30 to 60 ms) the same few ms of error would be much less serious; I have not tested that.
+
+Tests (71 in total, 10 new): a spike-train ECG gives all R peaks within 20 ms; a 0.45 s delay is found, also a delay longer than one beat; a constant delay gives
+identical HRV; a 10 ms random delay raises RMSSD by the predicted amount (within 5 %); a gap between beats does not create a fake jump; a missed R peak or missing pulse
+drops the affected intervals; one pulse peak is given to one beat only; removing disagreeing pairs and the segment count; bad arguments raise errors; the ECG and PLETH columns are read correctly.
+
+```bash
+python check_prv.py   # uses the Day 5 download (data_bidmc/), takes about 5 s
+```
+
+**Limits:** ICU patients at rest, low HRV, fingertip not wrist, 125 Hz. The ECG R peak is taken as the truth, but its detector can also make mistakes.
+The 20 % neighbour rule and 50 ms cleaning threshold are my choices, made after looking at these recordings. Wrist PPG during movement (Days 3 and 4) would be much worse.
